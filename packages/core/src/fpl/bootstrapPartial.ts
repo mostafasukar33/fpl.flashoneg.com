@@ -28,9 +28,18 @@ export function parseBootstrapPartial<H = Record<string, unknown>, E = Record<st
   const arrStart = at + ELEMENTS_KEY.length;
   const arrEnd = text.length - 2; // قبل ]}
   const elements = new Map<number, E>();
-  for (const id of ids) {
-    const pos = text.indexOf(`"id":${id},`, arrStart);
-    if (pos < 0 || pos > arrEnd) continue;
+  const want = new Set(ids);
+  // لفة واحدة على "id": جوه المصفوفة (اللعيبة مش مترتبين بالـ id)، ونقف أول ما نلاقي كل المطلوب.
+  // "id": مينفعش يظهر جوه نص لأن أي " جوه النص بتبقى \" في JSON، ومفيش أوبجكت جوه اللاعب فيه مفتاح id.
+  let cursor = arrStart;
+  while (elements.size < want.size) {
+    const pos = text.indexOf('"id":', cursor);
+    if (pos < 0 || pos > arrEnd) break;
+    let q = pos + 5;
+    let id = 0;
+    for (let ch = text.charCodeAt(q); ch >= 48 && ch <= 57; ch = text.charCodeAt(++q)) id = id * 10 + (ch - 48);
+    cursor = q;
+    if (!want.has(id) || elements.has(id)) continue;
     const start = text.lastIndexOf(ELEMENT_START, pos);
     if (start < arrStart) return null;
     const next = text.indexOf(ELEMENT_START, pos);
@@ -42,6 +51,7 @@ export function parseBootstrapPartial<H = Record<string, unknown>, E = Record<st
     } catch {
       return null;
     }
+    cursor = end;
   }
   return { head, elements };
 }
