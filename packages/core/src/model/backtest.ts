@@ -5,9 +5,10 @@
 import type { PlayerSlim } from '../fpl/types';
 import type { Fixture, PlayerGw, TeamMatch } from './data';
 import { addGameweek, emptyFeatures, type FeatureState } from './features';
-import { project } from './predict';
+import { project, type Projection } from './predict';
 import { fitTeamStrength, type FitOptions } from './teams';
 import { rng } from './montecarlo';
+import { PARAMS, type ModelParams } from './params';
 
 export interface ModelDataset {
   players: { id: number; team: number; type: number; name: string }[];
@@ -20,6 +21,8 @@ export interface ModelDataset {
   teamByGw?: Record<number, Record<number, number>>;
   /** عدد اللي ماسكين كل لاعب في كل جولة (للفرق العشوائية الواقعية) */
   ownByGw?: Record<number, Record<number, number>>;
+  /** ترتيب البلنتيات (المواسم اللي فاتت: آخر الموسم) */
+  setPieces?: Record<number, { pen: number | null; corner: number | null; dfk: number | null }>;
 }
 
 export interface Metrics {
@@ -192,10 +195,15 @@ export function featuresUpTo(ds: ModelDataset, beforeGw: number): FeatureState {
 export interface BacktestOptions {
   /** عدد الفرق العشوائية في كل جولة لمقياس الكابتن (0 = من غيره) */
   squads?: number;
+  /** الإعدادات اللي بنختبرها (الافتراضي: المتدربة) */
+  params?: ModelParams;
+  /** بيتنادى لكل توقع داخل في القياس (للتحليل في سكريبت التدريب) */
+  inspect?: (t: number, pr: Projection, actual: PlayerGw | undefined, features: FeatureState) => void;
 }
 
 export function backtest(ds: ModelDataset, from: number, to: number, fit: Partial<FitOptions> = {}, opts: BacktestOptions = {}): BacktestResult {
   const nSquads = opts.squads ?? 100;
+  const params = opts.params ?? PARAMS;
   const base: PlayerSlim[] = ds.players.map((p) => ({
     id: p.id, web_name: p.name, team: p.team, element_type: p.type, now_cost: 50, cost_change_start: 0, cost_change_event: 0,
     status: 'a', chance_of_playing_next_round: null, chance_of_playing_this_round: null, news: '', news_added: null,
@@ -203,7 +211,8 @@ export function backtest(ds: ModelDataset, from: number, to: number, fit: Partia
   }));
   const typeOf = new Map(ds.players.map((p) => [p.id, p.type]));
   const playerTeam = new Map(ds.players.map((p) => [p.id, p.team]));
-  const st = emptyFeatures();
+  const penOrder = ds.setPieces ? Object.fromEntries(Object.entries(ds.setPieces).map(([id, v]) => [id, v.pen])) : undefined;
+  const st = emptyFeatures(params.hl);
   const perGw: BacktestGw[] = [];
   const all = { model: [] as number[], form: [] as number[], ppg: [] as number[], actual: [] as number[] };
   const cap: { model: [number, number]; form: [number, number]; ppg: [number, number]; gws: number } = { model: [0, 0], form: [0, 0], ppg: [0, 0], gws: 0 };
@@ -211,10 +220,11 @@ export function backtest(ds: ModelDataset, from: number, to: number, fit: Partia
   for (const [g, rows] of Object.entries(ds.gws)) startsByGw.set(Number(g), new Set(rows.filter((r) => r.st > 0).map((r) => r.id)));
   for (let t = 1; t <= to; t++) {
     if (t >= from) {
-      const strength = fitTeamStrength(ds.teams, ds.teamIds, { forGw: t, prior: ds.prior, ...fit });
+      const strength = fitTeamStrength(ds.teams, ds.teamIds, { forGw: t, prior: ds.prior, ...params.fit, ...fit });
       const slim = ds.teamByGw ? base.map((p) => ({ ...p, team: teamAt(ds, p.id, t, p.team) })) : base;
-      const proj = project({ players: slim, features: st, strength, fixtures: ds.fixtures, gws: [{ id: t, deadline: '2000-01-01T00:00:00Z' }], ignoreAvailability: true });
+      const proj = project({ players: slim, features: st, strength, fixtures: ds.fixtures, gws: [{ id: t, deadline: '2000-01-01T00:00:00Z' }], ignoreAvailability: true, params, penOrder });
       const actualRows = new Map((ds.gws[t] ?? []).map((r) => [r.id, r.pts]));
+      const fullRows = opts.inspect ? new Map((ds.gws[t] ?? []).map((r) => [r.id, r])) : null;
       // اللعيبة اللي بدأت ماتش على الأقل في آخر 3 جولات (نفس المجموعة للموديل والـ baselines)
       const pool = new Set<number>();
       for (let g = t - 3; g < t; g++) for (const id of startsByGw.get(g) ?? []) pool.add(id);
@@ -234,6 +244,7 @@ export function backtest(ds: ModelDataset, from: number, to: number, fit: Partia
         pp.push(feat && feat.seasonGws ? feat.seasonPts / feat.seasonGws : 0);
         a.push(actualRows.get(pr.id) ?? 0);
         meta.push({ team: pr.team, type: typeOf.get(pr.id) ?? 3, own: own[pr.id] ?? 0 });
+        if (opts.inspect) opts.inspect(t, pr, fullRows!.get(pr.id), st);
       }
       perGw.push({ gw: t, model: metrics(m, a), form: metrics(f, a), ppg: metrics(pp, a) });
       all.model.push(...m);

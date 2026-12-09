@@ -1,0 +1,35 @@
+{
+  "version": "phase7-2026-12-09",
+  "trainedAt": "2026-12-09T14:09:46.939Z",
+  "seasons": [
+    "2023-24",
+    "2024-25"
+  ],
+  "fit": {
+    "halfLife": 10,
+    "xgWeight": 0.7,
+    "priorWeight": 4
+  },
+  "hl": {
+    "fast": 3,
+    "slow": 10
+  },
+  "shrink": {
+    "xMin": 450,
+    "svMin": 360,
+    "dcStarts": 4,
+    "cardMin": 900,
+    "bnMin": 600
+  },
+  "minutes": null,
+  "bonus": null,
+  "pens": null,
+  "market": null,
+  "range": {
+    "lo": 0.2,
+    "hi": 0.85,
+    "coverage": 0.8
+  },
+  "adopted": [],
+  "forcedByOwner": []
+}

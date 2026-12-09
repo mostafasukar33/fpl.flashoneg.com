@@ -9,6 +9,7 @@ import { DEFAULT_DC_THRESHOLDS, POSITION_BY_TYPE, type Position, type ScoringCon
 import type { Fixture } from './data';
 import type { FeatureState, PlayerFeatures } from './features';
 import { baseRates, matchRates, type TeamStrength } from './teams';
+import { PARAMS, type BonusParams, type ModelParams } from './params';
 
 export interface PositionPriors {
   xg90: number;
@@ -18,24 +19,26 @@ export interface PositionPriors {
   yc90: number;
   rc90: number;
   bn90: number;
+  bps90: number;
 }
 
 /** وزن الـ shrinkage بالدقايق: لاعب لعب أقل من كده بيتشد ناحية متوسط مركزه */
-export const SHRINK = { xMin: 450, svMin: 360, dcStarts: 4, cardMin: 900, bnMin: 600 };
+export const SHRINK = PARAMS.shrink;
 
 export function computePriors(f: FeatureState, posOf: (id: number) => Position | undefined): Record<Position, PositionPriors> {
-  const acc: Record<string, { min: number; st: number; xg: number; xa: number; sv: number; dch: number; yc: number; rc: number; bn: number }> = {};
+  const acc: Record<string, { min: number; st: number; xg: number; xa: number; sv: number; dch: number; yc: number; rc: number; bn: number; bps: number }> = {};
   for (const p of Object.values(f.players)) {
     const pos = posOf(p.id);
     if (!pos || p.sMin < 90) continue;
-    const a = (acc[pos] ??= { min: 0, st: 0, xg: 0, xa: 0, sv: 0, dch: 0, yc: 0, rc: 0, bn: 0 });
+    const a = (acc[pos] ??= { min: 0, st: 0, xg: 0, xa: 0, sv: 0, dch: 0, yc: 0, rc: 0, bn: 0, bps: 0 });
     a.min += p.sMin; a.st += p.sSt; a.xg += p.sXg; a.xa += p.sXa; a.sv += p.sSv; a.dch += p.sDch; a.yc += p.sYc; a.rc += p.sRc; a.bn += p.sBn;
+    a.bps += p.sBps ?? 0;
   }
   const fallback: Record<Position, PositionPriors> = {
-    GKP: { xg90: 0, xa90: 0.01, sv90: 2.8, dchPerStart: 0, yc90: 0.05, rc90: 0.005, bn90: 0.25 },
-    DEF: { xg90: 0.04, xa90: 0.05, sv90: 0, dchPerStart: 0.35, yc90: 0.15, rc90: 0.007, bn90: 0.22 },
-    MID: { xg90: 0.12, xa90: 0.1, sv90: 0, dchPerStart: 0.15, yc90: 0.15, rc90: 0.005, bn90: 0.22 },
-    FWD: { xg90: 0.3, xa90: 0.09, sv90: 0, dchPerStart: 0.05, yc90: 0.12, rc90: 0.005, bn90: 0.3 },
+    GKP: { xg90: 0, xa90: 0.01, sv90: 2.8, dchPerStart: 0, yc90: 0.05, rc90: 0.005, bn90: 0.25, bps90: 20 },
+    DEF: { xg90: 0.04, xa90: 0.05, sv90: 0, dchPerStart: 0.35, yc90: 0.15, rc90: 0.007, bn90: 0.22, bps90: 18 },
+    MID: { xg90: 0.12, xa90: 0.1, sv90: 0, dchPerStart: 0.15, yc90: 0.15, rc90: 0.005, bn90: 0.22, bps90: 15 },
+    FWD: { xg90: 0.3, xa90: 0.09, sv90: 0, dchPerStart: 0.05, yc90: 0.12, rc90: 0.005, bn90: 0.3, bps90: 13 },
   };
   const out = { ...fallback };
   for (const pos of Object.keys(acc) as Position[]) {
@@ -50,6 +53,7 @@ export function computePriors(f: FeatureState, posOf: (id: number) => Position |
       yc90: per90(a.yc),
       rc90: per90(a.rc),
       bn90: per90(a.bn),
+      bps90: a.bps > 0 ? per90(a.bps) : fallback[pos].bps90,
     };
   }
   return out;
@@ -67,18 +71,28 @@ export interface Rates {
   yc90: number;
   rc90: number;
   bn90: number;
+  bps90: number;
 }
 
 /** معدلات اللاعب بعد الـ shrinkage (من غير الخصم ومن غير الإتاحة) */
-export function playerRates(p: PlayerFeatures | undefined, pr: PositionPriors): Rates {
+export function playerRates(p: PlayerFeatures | undefined, pr: PositionPriors, params: ModelParams = PARAMS): Rates {
+  const SH = params.shrink;
   if (!p || p.fOpp < 0.3) {
     // لاعب جديد أو ملعبش: احتمال بداية قليل لحد ما يبان
-    return { pStart: 0.15, pSub: 0.2, m60: 0.7, startMin: 80, xg90: pr.xg90, xa90: pr.xa90, sv90: pr.sv90, dch: pr.dchPerStart, yc90: pr.yc90, rc90: pr.rc90, bn90: pr.bn90 * 0.8 };
+    return { pStart: 0.15, pSub: 0.2, m60: 0.7, startMin: 80, xg90: pr.xg90, xa90: pr.xa90, sv90: pr.sv90, dch: pr.dchPerStart, yc90: pr.yc90, rc90: pr.rc90, bn90: pr.bn90 * 0.8, bps90: pr.bps90 * 0.9 };
   }
   const subs = Math.max(0, p.fApp - p.fSt);
-  const pStart = clamp((p.fSt + 0.2) / (p.fOpp + 0.7), 0, 0.98);
-  const pSub = clamp((subs + 0.1) / (Math.max(0, p.fOpp - p.fSt) + 0.8), 0, 0.95);
-  const m60 = clamp((p.fM60 + 0.5) / (p.fSt + 0.6), 0, 1);
+  const mp = params.minutes;
+  const pOld = clamp((p.fSt + 0.2) / (p.fOpp + 0.7), 0, 0.98);
+  const bl = mp?.blend ?? 1;
+  const pNew = mp ? logistic(mp.start, minutesX(p)) : pOld;
+  // up: أقصى زيادة مسموحة للمتعلم فوق القديم (الروتيشن عند النجوم بيخلي الزيادة مخاطرة)
+  const pL = mp?.up !== undefined ? Math.min(pNew, pOld + mp.up) : pNew;
+  const pStart = mp ? clamp(bl * pL + (1 - bl) * pOld, 0.01, 0.98) : pOld;
+  const [sa, sb] = mp?.sub ?? [0.1, 0.8];
+  const [ma, mb] = mp?.m60 ?? [0.5, 0.6];
+  const pSub = clamp((subs + sa) / (Math.max(0, p.fOpp - p.fSt) + sb), 0, 0.95);
+  const m60 = clamp((p.fM60 + ma) / (p.fSt + mb), 0, 1);
   const startMin = p.fSt > 0.2 ? clamp((p.fMin - 20 * subs) / p.fSt, 50, 90) : 80;
   const r = (x: number, prior90: number, k: number) => ((x + (prior90 * k) / 90) / (p.sMin + k)) * 90;
   return {
@@ -86,14 +100,36 @@ export function playerRates(p: PlayerFeatures | undefined, pr: PositionPriors): 
     pSub,
     m60,
     startMin,
-    xg90: r(p.sXg, pr.xg90, SHRINK.xMin),
-    xa90: r(p.sXa, pr.xa90, SHRINK.xMin),
-    sv90: r(p.sSv, pr.sv90, SHRINK.svMin),
-    dch: (p.sDch + pr.dchPerStart * SHRINK.dcStarts) / (p.sSt + SHRINK.dcStarts),
-    yc90: r(p.sYc, pr.yc90, SHRINK.cardMin),
-    rc90: r(p.sRc, pr.rc90, SHRINK.cardMin),
-    bn90: r(p.sBn, pr.bn90, SHRINK.bnMin),
+    xg90: r(p.sXg, pr.xg90, SH.xMin),
+    xa90: r(p.sXa, pr.xa90, SH.xMin),
+    sv90: r(p.sSv, pr.sv90, SH.svMin),
+    dch: (p.sDch + pr.dchPerStart * SH.dcStarts) / (p.sSt + SH.dcStarts),
+    yc90: r(p.sYc, pr.yc90, SH.cardMin),
+    rc90: r(p.sRc, pr.rc90, SH.cardMin),
+    bn90: r(p.sBn, pr.bn90, SH.bnMin),
+    bps90: r(p.sBps ?? 0, pr.bps90, SH.bnMin),
   };
+}
+
+/**
+ * مدخلات موديل البداية المتعلم: [1، نسبة البداية السريعة، نسبة البداية البطيئة، بدأ آخر جولة، اللي قبلها، اللي قبلها،
+ * (البطيئة × مبدأش آخر جولة) عشان الأساسي اللي اتشال مرة يرجع غالبًا، بدأ الـ 3 الأخيرين، نسبة دقايقه البطيئة]
+ */
+export function minutesX(p: PlayerFeatures): number[] {
+  const fr = p.fOpp > 0 ? p.fSt / p.fOpp : 0;
+  const sr = p.sOpp > 0 ? Math.min(1, p.sSt / p.sOpp) : fr;
+  const ls = p.ls ?? [];
+  const l1 = ls[ls.length - 1] ?? fr;
+  const l2 = ls[ls.length - 2] ?? l1;
+  const l3 = ls[ls.length - 3] ?? l2;
+  const ms = p.sOpp > 0 ? Math.min(1, p.sMin / (90 * p.sOpp)) : 0;
+  return [1, Math.min(1, fr), sr, l1, l2, l3, sr * (1 - l1), l1 * l2 * l3, ms];
+}
+
+export function logistic(w: number[], x: number[]): number {
+  let z = 0;
+  for (let i = 0; i < w.length; i++) z += w[i]! * (x[i] ?? 0);
+  return 1 / (1 + Math.exp(-z));
 }
 
 function clamp(x: number, a: number, b: number) {
@@ -163,6 +199,8 @@ export interface FixturePrediction {
   lamAgainst: number;
   saves: number;
   dcProb: number;
+  /** البونص المتوقع في الماتش */
+  bonus: number;
 }
 
 /** كل اللي بيتحسب مرة واحدة لكل فريق في كل ماتش (مش لكل لاعب) */
@@ -199,7 +237,16 @@ export function fixtureContext(s: TeamStrength, team: number, fx: Fixture): Fixt
   };
 }
 
-export function predictWithContext(r: Rates, pos: Position, c: FixtureContext, pts: ScoringPts, avail: number): FixturePrediction {
+/**
+ * مدخلات موديل البونص (لماتش واحد): [p60، xG، xA، p60×كلين شيت (حارس/دفاع)، p60×كلين شيت (وسط)، p60×BPS لكل 90 ÷ 30، البونص بالطريقة القديمة]
+ * البونص المتعلم = مجموع (المعامل × المدخل)، ومش أقل من صفر.
+ */
+export function bonusX(pos: Position, p60: number, xg: number, xa: number, pCS: number, bps90: number, oldBonus: number): number[] {
+  const dg = pos === 'GKP' || pos === 'DEF' ? 1 : 0;
+  return [p60, xg, xa, p60 * pCS * dg, p60 * pCS * (pos === 'MID' ? 1 : 0), (p60 * bps90) / 30, oldBonus];
+}
+
+export function predictWithContext(r: Rates, pos: Position, c: FixtureContext, pts: ScoringPts, avail: number, bp: BonusParams | null = PARAMS.bonus): FixturePrediction {
   const pStart = r.pStart * avail;
   const pPlay = pStart + (avail - pStart) * r.pSub;
   const p60 = pStart * r.m60;
@@ -219,13 +266,21 @@ export function predictWithContext(r: Rates, pos: Position, c: FixtureContext, p
   xp += dcProb * pts.dc[pos];
   xp += (r.yc90 * pts.yc + r.rc90 * pts.rc) * (mins / 90);
   const adj = pos === 'GKP' || pos === 'DEF' ? Math.sqrt(c.pCS / c.baseCS) : Math.sqrt(c.rAtt);
-  xp += r.bn90 * (mins / 90) * adj;
-  return { fixture: c.fixture, opp: c.opp, home: c.home, xp, pPlay, p60, mins, xg, xa, pCS: c.pCS, lamAgainst: c.lamAg, saves, dcProb };
+  const oldBonus = r.bn90 * (mins / 90) * adj;
+  let bonus = oldBonus;
+  if (bp) {
+    const x = bonusX(pos, p60, xg, xa, c.pCS, r.bps90, oldBonus);
+    bonus = 0;
+    for (let i = 0; i < x.length; i++) bonus += (bp.coef[i] ?? 0) * x[i]!;
+    if (bonus < 0) bonus = 0;
+  }
+  xp += bonus;
+  return { fixture: c.fixture, opp: c.opp, home: c.home, xp, pPlay, p60, mins, xg, xa, pCS: c.pCS, lamAgainst: c.lamAg, saves, dcProb, bonus };
 }
 
 /** توقع لاعب في ماتش واحد. avail = احتمال إنه متاح (من 0 لـ 1) */
-export function predictFixture(r: Rates, pos: Position, team: number, fx: Fixture, s: TeamStrength, pts: ScoringPts, avail: number): FixturePrediction {
-  return predictWithContext(r, pos, fixtureContext(s, team, fx), pts, avail);
+export function predictFixture(r: Rates, pos: Position, team: number, fx: Fixture, s: TeamStrength, pts: ScoringPts, avail: number, bp: BonusParams | null = PARAMS.bonus): FixturePrediction {
+  return predictWithContext(r, pos, fixtureContext(s, team, fx), pts, avail, bp);
 }
 
 const MONTHS: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
@@ -292,6 +347,10 @@ export interface ProjectInput {
   now?: Date;
   /** في الـ backtest مفيش تاريخ للإصابات، فكل اللعيبة متاحين */
   ignoreAvailability?: boolean;
+  /** الإعدادات (الافتراضي: المتدربة) */
+  params?: ModelParams;
+  /** ترتيب البلنتيات لكل لاعب (1 = المسدد الأول) */
+  penOrder?: Record<number, number | null>;
 }
 
 export function project(i: ProjectInput): Projection[] {
@@ -309,20 +368,31 @@ export function project(i: ProjectInput): Projection[] {
     }
     return m;
   });
+  const bp = (i.params ?? PARAMS).bonus;
+  const pen = (i.params ?? PARAMS).pens;
   return i.players.map((p) => {
     const pos = posOf.get(p.id)!;
-    const rates = playerRates(i.features.players[p.id], priors[pos]);
+    const rates = playerRates(i.features.players[p.id], priors[pos], i.params);
     const avail = i.ignoreAvailability ? deadlines.map(() => 1) : availability(p, deadlines, now);
     let next: FixturePrediction[] = [];
     const xp = i.gws.map((_g, k) => {
       const a = avail[k]!;
       const ctxs = ctxByGwTeam[k]!.get(p.team) ?? [];
       if (a <= 0) {
-        if (k === 0) next = ctxs.map((c) => predictWithContext(rates, pos, c, pts, 0));
+        if (k === 0) next = ctxs.map((c) => predictWithContext(rates, pos, c, pts, 0, bp));
         return 0;
       }
       let sum = 0;
-      const preds = ctxs.map((c) => predictWithContext(rates, pos, c, pts, a));
+      const preds = ctxs.map((c) => predictWithContext(rates, pos, c, pts, a, bp));
+      if (pen && i.penOrder?.[p.id] === 1) {
+        for (const x of preds) {
+          // المسدد الأول: xG البلنتي × بلنتيات الفريق المتوقعة (مرتبطة بهجوم الفريق في الماتش) × احتمال إنه في الملعب
+          const c = ctxs.find((y) => y.fixture === x.fixture)!;
+          const extra = pen.weight * pen.perMatch * pen.xgPerPen * c.rAtt * (x.mins / 90);
+          x.xg += extra;
+          x.xp += extra * pts.goal[pos];
+        }
+      }
       for (const x of preds) sum += x.xp;
       if (k === 0) next = preds;
       return sum;

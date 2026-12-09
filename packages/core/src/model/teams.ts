@@ -5,6 +5,7 @@
  * وكل ماتش ليه وزن بيقل مع الوقت (half-life بالجولات)، وفيه prior بيشد الفرق ناحية strength_overall.
  */
 import type { TeamMatch } from './data';
+import { PARAMS } from './params';
 
 export interface TeamStrength {
   mu: number;
@@ -26,7 +27,7 @@ export interface FitOptions {
   iterations?: number;
 }
 
-export const FIT_DEFAULTS = { halfLife: 10, xgWeight: 0.7, priorWeight: 4, iterations: 60 };
+export const FIT_DEFAULTS = { ...PARAMS.fit, iterations: 60 };
 
 /** prior من strength_overall_home/away (مقياس من 1 لـ 5 تقريبًا): الفريق الأقوى هجومه أعلى ودفاعه أحسن */
 export function priorFromBootstrap(teams: { id: number; strength_overall_home?: number | null; strength_overall_away?: number | null }[]) {

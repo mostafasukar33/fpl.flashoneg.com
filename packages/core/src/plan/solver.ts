@@ -354,16 +354,23 @@ export interface CaptainPick {
   pHaul: number | null;
   owned: number;
   style: 'safe' | 'bold';
+  /** المدى الصادق للجولة الجاية من الـ Monte Carlo [من، لـ] (قبل المضاعفة) */
+  range?: [number, number] | null;
 }
 
-/** أحسن 5 كباتن من التشكيلة (pHaul من الـ Monte Carlo لو متاح) */
-export function captainPicks(xi: number[], players: Map<number, PlanPlayer>, haul?: Map<number, number>): CaptainPick[] {
+/** أحسن 5 كباتن من التشكيلة (pHaul والمدى من الـ Monte Carlo لو متاح) */
+export function captainPicks(
+  xi: number[], players: Map<number, PlanPlayer>, haul?: Map<number, number>, ranges?: Map<number, [number, number]>,
+): CaptainPick[] {
   return xi
     .map((id) => players.get(id)!)
     .filter(Boolean)
     .sort((a, b) => b.xp[0]! - a.xp[0]!)
     .slice(0, 5)
-    .map((p) => ({ id: p.id, xp: p.xp[0]!, pHaul: haul?.get(p.id) ?? null, owned: p.owned, style: p.owned >= 20 ? 'safe' : 'bold' }));
+    .map((p) => ({
+      id: p.id, xp: p.xp[0]!, pHaul: haul?.get(p.id) ?? null, owned: p.owned, style: p.owned >= 20 ? 'safe' : 'bold',
+      range: ranges?.get(p.id) ?? null,
+    }));
 }
 
 /** المسار الكامل على الأفق: قرار الجولة الأولى، وبعدين نطبقه ونكرر على الجولة اللي بعدها */

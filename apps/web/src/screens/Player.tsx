@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { translateNews } from '@fpl/core';
+import { rangeLabel, translateNews } from '@fpl/core';
 import { cachedGet } from '../api';
 import { useAnalysis } from '../brain';
 import { getCompare, LEVEL_BG, level, POS_AR, price, quintiles, r1, row, sum, toggleCompare } from '../analysisUi';
 import { navigate, useRoute } from '../router';
-import { Btn, Card, ErrorBox, Name, Note, Skeleton } from '../ui';
+import { Btn, Card, ErrorBox, Name, Note, Range, Skeleton } from '../ui';
 
 interface Summary {
   history: {
@@ -120,6 +120,12 @@ export function Player() {
           <p class="mt-3 text-xs text-mute">
             المجموع {r1(sum(xp))} نقطة في {gws.length} جولات
             {pStart !== undefined && <> · احتمال يبدأ الجولة الجاية {Math.round(pStart * 100)}%</>}
+            {a.result?.range?.[id] && (
+              <>
+                {' · الجولة الجاية '}
+                <Range r={a.result.range[id]} label={rangeLabel} />
+              </>
+            )}
             {row.epNext(r) > 0 && <> · توقع FPL الرسمي للجاية {r1(row.epNext(r))}</>}
           </p>
         </Card>

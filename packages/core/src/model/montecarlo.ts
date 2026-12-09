@@ -4,6 +4,7 @@
  */
 import type { Position } from '../scoring/points';
 import type { FixturePrediction, ScoringPts } from './predict';
+import { PARAMS } from './params';
 
 /** مولد أرقام عشوائية ثابت (mulberry32) عشان النتايج تتكرر في الاختبارات */
 export function rng(seed: number): () => number {
@@ -34,9 +35,15 @@ export interface SimResult {
   pHaul: number;
   p10: number;
   p90: number;
+  /** المدى الصادق (حوالي 80% من المرات النقط الحقيقية بتقع جواه): نسبه متضبطة على المواسم اللي فاتت */
+  lo: number;
+  hi: number;
 }
 
-export function simulate(preds: FixturePrediction[], pos: Position, pts: ScoringPts, n = 2000, seed = 1, haul = 10): SimResult {
+export function simulate(
+  preds: FixturePrediction[], pos: Position, pts: ScoringPts, n = 2000, seed = 1, haul = 10,
+  q: { lo: number; hi: number } = PARAMS.range ?? { lo: 0.1, hi: 0.9 },
+): SimResult {
   const r = rng(seed);
   const out = new Float64Array(n);
   for (let s = 0; s < n; s++) {
@@ -72,5 +79,16 @@ export function simulate(preds: FixturePrediction[], pos: Position, pts: Scoring
     pHaul: sorted.filter((x) => x >= haul).length / n,
     p10: sorted[Math.floor(n * 0.1)]!,
     p90: sorted[Math.floor(n * 0.9)]!,
+    lo: sorted[Math.min(n - 1, Math.floor(n * q.lo))]!,
+    hi: sorted[Math.min(n - 1, Math.floor(n * q.hi))]!,
   };
+}
+
+/**
+ * وصف المدى بكلام بسيط: "مضمون" لو ضيق وأوله مش صفر، و"مقامرة" لو واسع وسقفه عالي، وغير كده مفيش وصف.
+ */
+export function rangeLabel(lo: number, hi: number): 'safe' | 'gamble' | null {
+  if (hi - lo <= 4 && lo >= 2) return 'safe';
+  if (hi >= 10 && hi - lo >= 7) return 'gamble';
+  return null;
 }

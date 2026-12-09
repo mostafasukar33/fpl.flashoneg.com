@@ -108,3 +108,18 @@ export function Note(p: { children: ComponentChildren; kind?: 'ok' | 'warn' | 'i
 
 /** اسم لاتيني جوه كلام عربي */
 export const Name = (p: { children: string }) => <bdi>{p.children}</bdi>;
+
+/** المدى الصادق (من الـ Monte Carlo) بكلام بسيط: "من 2 لـ 11" ومعاه "مضمون" أو "مقامرة" */
+export function Range(p: { r: [number, number] | null | undefined; label?: (lo: number, hi: number) => 'safe' | 'gamble' | null }) {
+  if (!p.r) return null;
+  const [lo, hi] = p.r;
+  const l = p.label?.(lo, hi) ?? null;
+  return (
+    <span class="inline-flex items-center gap-1 text-xs text-mute" title="80% من المرات النقط بتقع في المدى ده">
+      <span>
+        من {lo} لـ {hi}
+      </span>
+      {l && <span class={`rounded-full px-1.5 py-0.5 ${l === 'safe' ? 'bg-brand/15 text-brand' : 'bg-warn/15 text-warn'}`}>{l === 'safe' ? 'مضمون' : 'مقامرة'}</span>}
+    </span>
+  );
+}

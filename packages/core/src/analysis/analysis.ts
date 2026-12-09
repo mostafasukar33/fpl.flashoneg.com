@@ -56,6 +56,13 @@ export type StatRow = [number, number, number, number, number, number, number, n
 
 const num = (x: unknown) => (x === null || x === undefined || x === '' ? 0 : Number(x) || 0);
 
+/** ترتيب البلنتيات لكل لاعب من صفوف الإحصائيات (للموديل) */
+export function penOrderFromStats(stats: StatRow[] | undefined | null): Record<number, number | null> {
+  const out: Record<number, number | null> = {};
+  for (const r of stats ?? []) if (r[10] !== null && r[10] !== undefined) out[r[0]] = r[10];
+  return out;
+}
+
 export function compactStats(elements: Record<string, any>[]): StatRow[] {
   return elements.map((e) => [
     e.id,

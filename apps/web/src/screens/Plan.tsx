@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { money, type ChipAdvice, type PlanPlayer } from '@fpl/core';
+import { money, rangeLabel, type ChipAdvice, type PlanPlayer } from '@fpl/core';
 import { sendPlan, usePlan } from '../brain';
 import type { OptionView } from '../brainTypes';
 import { navigate } from '../router';
-import { Btn, cairo, Card, ErrorBox, Name, Note, Skeleton, Updated } from '../ui';
+import { Btn, cairo, Card, ErrorBox, Name, Note, Range, Skeleton, Updated } from '../ui';
 
 const KIND_AR = { safe: 'آمن', bold: 'جريء', roll: 'خزّن' } as const;
 const CHIP_AR: Record<string, string> = { freehit: 'الفري هيت', '3xc': 'التريبل كابتن' };
@@ -139,6 +139,11 @@ export function Plan() {
                     <div class="text-brand">
                       ⬇️ <PlayerLine pl={i} teams={teams} right={money(i?.price ?? 0)} />
                     </div>
+                    {r.ranges?.[m.in] && (
+                      <div class="ps-6">
+                        <Range r={r.ranges[m.in]} label={rangeLabel} />
+                      </div>
+                    )}
                   </div>
                   <span class="shrink-0 rounded-lg bg-brand/10 px-2 py-1 text-sm text-brand">+{x1(sum(i) - sum(o))}</span>
                 </li>
@@ -159,7 +164,12 @@ export function Plan() {
             <li key={c.id} class="flex items-center justify-between gap-2 py-2">
               <span class="flex min-w-0 items-center gap-2">
                 <span class={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${i === 0 ? 'bg-brand text-bg' : 'bg-card2'}`}>{i === 0 ? 'C' : i === 1 ? 'V' : i + 1}</span>
-                <PlayerLine pl={pm.get(c.id)} teams={teams} />
+                <span class="min-w-0">
+                  <PlayerLine pl={pm.get(c.id)} teams={teams} />
+                  <span class="block">
+                    <Range r={c.range} label={rangeLabel} />
+                  </span>
+                </span>
               </span>
               <span class="flex shrink-0 items-center gap-2 text-sm">
                 <span>{x1(c.xp)}</span>
@@ -169,7 +179,10 @@ export function Plan() {
             </li>
           ))}
         </ul>
-        <p class="mt-2 text-xs text-mute">🎯 = احتمال 10 نقط أو أكتر (قبل ما تتضاعف). "جريء" = ملكيته أقل من 20%.</p>
+        <p class="mt-2 text-xs text-mute">
+          🎯 = احتمال 10 نقط أو أكتر (قبل ما تتضاعف). "جريء" = ملكيته أقل من 20%. "من كذا لـ كذا" = في 80% من المرات نقطه بتقع في المدى ده
+          (اتأكدنا منها على المواسم اللي فاتت). "مضمون" = مدى ضيق، و"مقامرة" = مدى واسع وسقفه عالي.
+        </p>
       </Card>
 
       <Card title={`التشكيلة (${x1(opt.nextPoints)} نقطة متوقعة)`}>

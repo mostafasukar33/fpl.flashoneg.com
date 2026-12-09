@@ -15,6 +15,8 @@ export interface ModelInputsView {
   fixtures: Fixture[];
   gws: { id: number; deadline: string }[];
   scoring: ScoringConfig | null;
+  /** ترتيب البلنتيات (المرحلة 7) */
+  penOrder?: Record<number, number | null>;
   playersAt: number;
   modelAt: number;
   /** المرحلة 4: إحصائيات كل اللعيبة، وأسامي الفرق، وآخر تغيير في الماتشات */
@@ -37,6 +39,8 @@ export interface AnalysisResult {
   xp: Record<number, number[]>;
   /** احتمال يبدأ الجولة الجاية */
   pStart: Record<number, number>;
+  /** المدى الصادق للجولة الجاية [من، لـ] (المرحلة 7) */
+  range?: Record<number, [number, number]>;
   ms: number;
 }
 
@@ -58,6 +62,8 @@ export interface PlanResult {
   bank: number;
   modelAt: number;
   upTo: number;
+  /** المدى الصادق للجولة الجاية لكل لاعب في التشكيلة والداخلين (المرحلة 7) */
+  ranges?: Record<number, [number, number]>;
   ms: number;
 }
 

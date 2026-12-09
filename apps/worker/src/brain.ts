@@ -33,6 +33,10 @@ import {
   serverPlan,
   slimFixture,
   unpackFeatures,
+  featuresStale,
+  rebuildFeatures,
+  penOrderFromStats,
+  type PlayerGw,
   type Fixture,
   type PlanSummary,
   type TeamMatch,
@@ -1088,12 +1092,17 @@ export class Brain extends DurableObject<Env> {
       fixtures,
       gws,
       scoring: this.getMeta<Record<string, any>>('scoring'),
+      penOrder: penOrderFromStats(this.getMeta<StatRow[]>('stats')),
       playersAt: ap.at,
     };
   }
 
   /** الموديل: قوة الفرق + توقعات كل اللعيبة على الأفق. تشغيلة لوحدها */
   private jobModel(now: number): string {
+    // بعد تدريب جديد (المرحلة 7): لو المواصفات المحفوظة بشكل قديم أو نص عمر مختلف، نبنيها من الأول من الجولات المحفوظة
+    // في التشغيلة دي لوحدها، والموديل بيشتغل في التشغيلة اللي بعدها (D12).
+    const raw = this.getMetaRaw('features');
+    if (raw && featuresStale(unpackFeatures(raw))) return this.rebuildFeaturesNow(now);
     const inp = this.modelInputs();
     if (!inp) throw new Error('model inputs not ready');
     const { result } = runModel(inp, now);
@@ -1104,6 +1113,19 @@ export class Brain extends DurableObject<Env> {
     st.brain.modelAt = now;
     this.setMeta('engine', st);
     return `GW${result.gws.join(',')}: ${result.rows.length} players, features up to GW${result.upTo}`;
+  }
+
+  private rebuildFeaturesNow(now: number): string {
+    const ap = this.allPlayers();
+    if (!ap) throw new Error('no players yet');
+    const gwRows: Record<number, PlayerGw[]> = {};
+    for (const r of this.sql.exec<{ gw: number; data: string }>('SELECT gw, data FROM gw_rows ORDER BY gw').toArray()) gwRows[r.gw] = JSON.parse(r.data);
+    const feats = rebuildFeatures(gwRows, this.getMeta<Fixture[]>('fxPast') ?? [], new Map(ap.rows.map((r) => [r[0], r[2]])));
+    this.setMetaRaw('features', packFeatures(feats));
+    const st = this.state();
+    st.brain.featuresAt = now;
+    this.setMeta('engine', st);
+    return `features rebuilt v${feats.v} hl=${feats.hl?.join('/')} up to GW${feats.gw}`;
   }
 
   /** الخطة لفريق واحد (بتفضيلات أول جهاز عليه)، وإشعار 5 لو اتغيرت */

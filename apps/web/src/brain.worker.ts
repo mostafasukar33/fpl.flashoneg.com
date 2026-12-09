@@ -13,6 +13,7 @@ import {
   fdrTable,
   fitTeamStrength,
   metrics,
+  penOrderFromStats,
   planInput,
   planNext,
   project,
@@ -37,7 +38,7 @@ function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): PlanResult {
   const features = unpackFeatures(m.features);
   const strength = fitTeamStrength(m.matches, m.teamIds, { forGw: m.gws[0]!.id, prior: m.prior, iterations: 20 });
   const slim = expandPlayers(m.players);
-  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring });
+  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring, penOrder: m.penOrder ?? penOrderFromStats(m.stats) });
   const projById = new Map<number, Projection>(proj.map((p) => [p.id, p]));
   const players = toPlanPlayers(proj, slim);
   const pm = new Map(players.map((p) => [p.id, p]));
@@ -47,6 +48,15 @@ function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): PlanResult {
   const plan = planNext(input);
   const pts = scoringPts(m.scoring);
   const haul = new Map<number, number>();
+  const ranges = new Map<number, [number, number]>();
+  const sim = (id: number) => {
+    if (haul.has(id)) return;
+    const pr = projById.get(id);
+    if (!pr || !pr.next.length) return;
+    const s = simulate(pr.next, pr.pos, pts, 3000, id);
+    haul.set(id, s.pHaul);
+    ranges.set(id, [s.lo, s.hi]);
+  };
   const sell = new Map(req.team.squad.map((s) => [s.id, s.sell]));
   const xpOf = (id: number, g: number) => pm.get(id)?.xp[g] ?? 0;
   const posOf = (id: number) => pm.get(id)!.pos;
@@ -62,12 +72,9 @@ function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): PlanResult {
       squad = squad.map((x) => (x === mv.out ? mv.in : x));
     }
     const lineup = bestLineup(squad, 0, xpOf, posOf);
-    for (const id of lineup.xi) {
-      if (haul.has(id)) continue;
-      const pr = projById.get(id);
-      if (pr && pr.next.length) haul.set(id, simulate(pr.next, pr.pos, pts, 3000, id).pHaul);
-    }
-    const captains = captainPicks(lineup.xi, pm, haul);
+    for (const id of lineup.xi) sim(id);
+    for (const mv of o.moves) sim(mv.in);
+    const captains = captainPicks(lineup.xi, pm, haul, ranges);
     const chips = chipAdvice({ ...input, squad: squad.map((id) => ({ id, sell: sl.get(id) ?? 0 })), bank }, req.team.chipsLeft);
     const summary = summarizePlan({ ...plan, recommended: o.kind, lineup, squadAfter: squad }, players, chips, 'device');
     return { ...o, lineup, captains, squadAfter: squad, bank, summary, chips };
@@ -81,6 +88,7 @@ function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): PlanResult {
     bank: input.bank,
     modelAt: m.modelAt,
     upTo: features.gw,
+    ranges: Object.fromEntries(ranges),
     ms: Math.round(performance.now() - t0),
   };
 }
@@ -90,14 +98,22 @@ function runAnalysis(m: ModelInputsView): AnalysisResult {
   const features = unpackFeatures(m.features);
   const strength = fitTeamStrength(m.matches, m.teamIds, { forGw: m.gws[0]!.id, prior: m.prior, iterations: 20 });
   const slim = expandPlayers(m.players);
-  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring });
+  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring, penOrder: m.penOrder ?? penOrderFromStats(m.stats) });
   const r1 = (x: number) => Math.round(x * 10) / 10;
+  const pts = scoringPts(m.scoring);
   const gws = m.gws.map((g) => g.id);
   return {
     gws,
     fdr: fdrTable(strength, m.fixtures, gws, m.teamIds),
     xp: Object.fromEntries(proj.map((p) => [p.id, p.xp.map(r1)])),
     pStart: Object.fromEntries(proj.map((p) => [p.id, Math.round(p.rates.pStart * (p.avail[0] ?? 1) * 100) / 100])),
+    // المدى الصادق للجولة الجاية (للي متوقعه 1.5 أو أكتر بس، عشان الوقت)
+    range: Object.fromEntries(
+      proj.filter((p) => (p.xp[0] ?? 0) >= 1.5 && p.next.length).map((p) => {
+        const s = simulate(p.next, p.pos, pts, 600, p.id);
+        return [p.id, [s.lo, s.hi] as [number, number]];
+      }),
+    ),
     ms: Math.round(performance.now() - t0),
   };
 }
