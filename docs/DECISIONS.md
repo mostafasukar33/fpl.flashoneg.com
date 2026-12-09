@@ -102,3 +102,7 @@
 - `not_found_handling: single-page-application` و`run_worker_first: ["/api/*"]`: الصفحات والملفات بتتخدم من غير ما الـ Worker يشتغل (من غير CPU ولا requests)، والـ API بس بيوصل للكود.
 - الـ security headers (CSP وHSTS وغيرهم) من ملف `_headers`.
 - الـ build بيطلع في `apps/worker/public` (مش في git)، و`npm run deploy` بيعمل build وبعدين `wrangler deploy`.
+
+### D21: الـ CPU في الإنتاج بعد المرحلة 1 (9/12/2026)
+- **القياس:** الـ cron 0ms، والـ tick العادي من 1 لـ 4ms، والـ API من 0 لـ 2ms. تحميل bootstrap جوه الـ alarm بتاع الـ DO أخد 10 و14ms، وكان `ok` ومتقفلش.
+- **القرار:** نكمل على المجاني بسياسة D12 (job واحدة في كل تشغيلة). **لو ظهر `exceededCpu`، نروح لـ Workers Paid** من غير ما الكود يتغير، والسجلات (جدول `runs` وconsole) بتوضح أي job اتأثرت.
