@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { CHIP_AR, money, planLine, reviewLine, type PlanReview, POS_AR, STATUS_AR, translateNews, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
+import { CHIP_AR, money, planLine, reviewLine, type PlanReview, POS_AR, STATUS_AR, translateNews, type LedgerSummary, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
 import { ApiError, cachedGet, peekCache, setToken, type Cached } from '../api';
 import { navigate } from '../router';
 import type { TeamView } from '../types';
@@ -25,6 +25,31 @@ function PlanCard() {
       </p>
       <p class="mt-1 text-xs text-mute">
         المتوقع الجولة دي {p.nextPoints} نقطة{p.source === 'device' ? ' · الخطة اللي اخترتها' : ''}
+      </p>
+    </Card>
+  );
+}
+
+/** رقم "الأبلكيشن كسّبك/خسّرك كام" من سجل القرارات (بيظهر بعد أول جولة تخلص) */
+function LedgerCard() {
+  const [s, setS] = useState<LedgerSummary | null>(null);
+  useEffect(() => {
+    cachedGet<{ summary?: LedgerSummary }>('/api/ledger')
+      .then((r) => setS(r.data.summary ?? null))
+      .catch(() => {});
+  }, []);
+  if (!s || !s.gws) return null;
+  const d = s.delta;
+  const head = d > 0 ? `الخطة كانت هتكسبك +${d} نقطة زيادة` : d < 0 ? `قراراتك سبقت الخطة بـ ${-d} نقطة` : 'قراراتك والخطة جابوا نفس النقط';
+  return (
+    <Card title="سجل القرارات" action={<button class="min-h-11 px-1 text-sm text-brand" onClick={() => navigate('/ledger')}>التفاصيل ←</button>}>
+      <p class={`font-semibold ${d > 0 ? 'text-warn' : d < 0 ? 'text-brand' : ''}`}>{head}</p>
+      <p class="mt-1 text-sm text-mute">
+        في {s.gws} جولة · اللي نفّذته من تبديلاتنا كسّبك{' '}
+        <bdi class="ltr">
+          {s.followedGain > 0 ? '+' : ''}
+          {s.followedGain}
+        </bdi>
       </p>
     </Card>
   );
@@ -234,6 +259,7 @@ export function Home() {
 
       {v.review && <ReviewCard r={v.review} />}
       <PlanCard />
+      <LedgerCard />
 
       <Card title="تنبيهات فريقي" id="alerts">
         {v.issues.length ? (

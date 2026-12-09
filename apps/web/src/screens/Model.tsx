@@ -131,16 +131,40 @@ export function Model() {
       {r && !r.pending && (
         <Card title="قدام توقعات FPL الرسمية (ep_next)">
           {r.vsFpl?.length ? (
-            <ul class="divide-y divide-line text-sm">
-              {r.vsFpl.map((x) => (
-                <li key={x.gw} class="flex justify-between py-2">
-                  <span>الجولة {x.gw}</span>
-                  <span>
-                    احنا <b class={x.ours.mae <= x.fpl.mae ? 'text-brand' : ''}>{f2(x.ours.mae)}</b> · FPL <b class={x.fpl.mae < x.ours.mae ? 'text-brand' : ''}>{f2(x.fpl.mae)}</b>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <>
+              {(() => {
+                const wins = r.vsFpl.filter((x) => x.ours.mae <= x.fpl.mae).length;
+                const topWins = r.vsFpl.filter((x) => x.ours.top20 >= x.fpl.top20).length;
+                return (
+                  <Note kind={wins * 2 >= r.vsFpl.length ? 'ok' : 'warn'}>
+                    غلطنا كان أقل من FPL في <b>{wins}</b> من {r.vsFpl.length} جولة، وأحسن 20 لاعب اخترناهم جابوا نقط أكتر من بتوعهم في <b>{topWins}</b> من {r.vsFpl.length}.
+                  </Note>
+                );
+              })()}
+              <table class="mt-3 w-full text-center text-sm">
+                <thead class="text-xs text-mute">
+                  <tr>
+                    <th class="py-1 text-start font-normal">الجولة</th>
+                    <th class="font-normal">الغلط: احنا / FPL</th>
+                    <th class="font-normal">أحسن 20: احنا / FPL</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-line">
+                  {r.vsFpl.map((x) => (
+                    <tr key={x.gw}>
+                      <td class="py-2 text-start">{x.gw}</td>
+                      <td>
+                        <b class={x.ours.mae <= x.fpl.mae ? 'text-brand' : ''}>{f2(x.ours.mae)}</b> / <b class={x.fpl.mae < x.ours.mae ? 'text-brand' : ''}>{f2(x.fpl.mae)}</b>
+                      </td>
+                      <td>
+                        <b class={x.ours.top20 >= x.fpl.top20 ? 'text-brand' : ''}>{x.ours.top20.toFixed(1)}</b> / <b class={x.fpl.top20 > x.ours.top20 ? 'text-brand' : ''}>{x.fpl.top20.toFixed(1)}</b>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p class="mt-2 text-xs text-mute">الغلط: الأقل أحسن. أحسن 20: متوسط النقط الحقيقية لأعلى 20 لاعب في التوقع، والأعلى أحسن.</p>
+            </>
           ) : (
             <p class="text-sm text-mute">بنحفظ توقعات FPL وتوقعاتنا قبل كل ديدلاين من الجولة 15. المقارنة هتظهر هنا بعد ما الجولة 15 تخلص.</p>
           )}

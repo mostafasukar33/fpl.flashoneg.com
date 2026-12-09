@@ -15,6 +15,10 @@ import {
   matchEvents,
   packPicks,
   reviewPlan,
+  ledgerEntry,
+  summarizeLedger,
+  type GwPoints,
+  type SquadSnapshot,
   teamLive,
   unpackPicks,
   type LiveElementRaw,
@@ -353,6 +357,8 @@ export class Brain extends DurableObject<Env> {
         return this.leagueView(dev, Number(body?.id));
       case 'season':
         return this.seasonView(dev, String(body?.ids ?? ''));
+      case 'ledger':
+        return this.ledgerView(dev);
       case 'device.delete':
         this.sql.exec('DELETE FROM devices WHERE id = ?', dev.id);
         this.sql.exec('DELETE FROM inbox WHERE device_id = ?', dev.id);
@@ -866,6 +872,13 @@ export class Brain extends DurableObject<Env> {
     const old = this.teamRaw(teamId)?.picks;
     if (old && picks && old.entry_history.event !== picks.entry_history.event)
       this.setMeta(`prevsquad:${teamId}:${picks.entry_history.event}`, old.picks.map((p) => p.element));
+    // تشكيلة الجولة دي (الكابتن والمضاعف والشيب) لسجل القرارات، قبل ما تتمسح مع الجولة اللي بعدها
+    if (picks)
+      this.setMeta(`squad:${teamId}:${picks.entry_history.event}`, {
+        gw: picks.entry_history.event,
+        picks: picks.picks.map((p) => [p.element, p.multiplier, p.is_captain, p.is_vice_captain]),
+        chip: picks.active_chip ?? null,
+      } satisfies SquadSnapshot);
     const slimEntry = { ...entry, leagues: { classic: entry.leagues.classic } };
     this.sql.exec(
       `INSERT INTO teams (team_id, entry, history, transfers, picks, updated_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -1296,6 +1309,46 @@ export class Brain extends DurableObject<Env> {
         pts,
       },
     };
+  }
+
+  /**
+   * سجل القرارات (المرحلة 6): لكل جولة الديدلاين بتاعها عدّى وعندنا خطتها،
+   * الخطة اقترحت إيه وانت عملت إيه، وبعد ما الجولة تخلص كل واحد جاب كام.
+   */
+  private ledgerView(dev: DeviceRow & { s: DeviceSettings }): ApiResult {
+    const teamId = dev.s.teamId;
+    if (!teamId) return { status: 200, body: { pending: true } };
+    const boot = this.boot();
+    if (!boot) return { status: 200, body: { pending: true } };
+    const raw = this.teamRaw(teamId);
+    const now = Date.now();
+    const passed = new Set(boot.events.filter((e) => Date.parse(e.deadline_time) <= now).map((e) => e.id));
+    const names = new Map((this.allPlayers()?.rows ?? []).map((r) => [r[0], r[1]]));
+    const entries = this.sql
+      .exec<{ k: string; v: string }>('SELECT k, v FROM meta WHERE k LIKE ?', `planlog:${teamId}:%`)
+      .toArray()
+      .filter((r) => !r.k.endsWith(':device'))
+      .map((r) => JSON.parse(r.v) as PlanSummary)
+      .filter((p) => passed.has(p.gw))
+      .sort((a, b) => b.gw - a.gw)
+      .map((plan) => {
+        const row = this.sql.exec<{ data: string }>('SELECT data FROM gw_rows WHERE gw = ?', plan.gw).toArray()[0];
+        let points: GwPoints | null = null;
+        if (row) {
+          points = new Map();
+          for (const x of JSON.parse(row.data) as { id: number; pts: number; min: number }[]) points.set(x.id, { pts: x.pts, min: x.min });
+        }
+        const h = raw?.history.current.find((c) => c.event === plan.gw);
+        return ledgerEntry({
+          plan,
+          prevSquad: this.getMeta<number[]>(`prevsquad:${teamId}:${plan.gw}`),
+          squad: this.getMeta<SquadSnapshot>(`squad:${teamId}:${plan.gw}`),
+          result: h && points ? { points: h.points, hitsCost: h.event_transfers_cost } : null,
+          points,
+          names,
+        });
+      });
+    return { status: 200, body: { teamId, entries, summary: summarizeLedger(entries) } };
   }
 
   private leagueView(dev: DeviceRow & { s: DeviceSettings }, leagueId: number): ApiResult {
