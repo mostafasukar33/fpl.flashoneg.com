@@ -1,10 +1,26 @@
 @import 'tailwindcss';
-@import '@fontsource/ibm-plex-sans-arabic/400.css';
-@import '@fontsource/ibm-plex-sans-arabic/600.css';
-@import '@fontsource/ibm-plex-sans-arabic/700.css';
+@import '@fontsource/cairo/400.css';
+@import '@fontsource/cairo/600.css';
+@import '@fontsource/cairo/700.css';
 
 @theme {
-  --font-sans: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --font-sans: 'Cairo', system-ui, sans-serif;
+
+  /* خط أكبر من الافتراضي (كل مقاس زاد حوالي 2px) */
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.4;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.55;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.5;
+  --text-xl: 1.4375rem;
+  --text-xl--line-height: 1.4;
+  --text-2xl: 1.6875rem;
+  --text-2xl--line-height: 1.3;
+
+  /* الألوان: الوضع الليلي هو الأساس، والنهاري تحت بيغيّر نفس المتغيرات */
   --color-bg: #0b0f14;
   --color-card: #121a23;
   --color-card2: #18222d;
@@ -19,7 +35,27 @@
 
 :root {
   color-scheme: dark;
+  --sk-a: #121a23;
+  --sk-b: #1b2631;
 }
+
+/* الوضع النهاري: بيتفعل من public/theme.js قبل ما الصفحة ترسم */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-bg: #f3f5f8;
+  --color-card: #ffffff;
+  --color-card2: #eef2f6;
+  --color-line: #d9e0e8;
+  --color-ink: #111a24;
+  --color-mute: #5a6776;
+  --color-brand: #047857;
+  --color-brand2: #0e7490;
+  --color-warn: #b45309;
+  --color-bad: #dc2626;
+  --sk-a: #e9eef3;
+  --sk-b: #f7f9fb;
+}
+
 html,
 body {
   background: var(--color-bg);
@@ -33,6 +69,8 @@ body {
   margin: 0;
   min-height: 100dvh;
   overscroll-behavior-y: none;
+  font-size: 1.0625rem;
+  line-height: 1.6;
 }
 .pt-safe {
   padding-top: max(env(safe-area-inset-top), 12px);
@@ -45,7 +83,7 @@ body {
   unicode-bidi: isolate;
 }
 .skeleton {
-  background: linear-gradient(90deg, #121a23 25%, #1b2631 50%, #121a23 75%);
+  background: linear-gradient(90deg, var(--sk-a) 25%, var(--sk-b) 50%, var(--sk-a) 75%);
   background-size: 200% 100%;
   animation: sk 1.3s infinite linear;
 }

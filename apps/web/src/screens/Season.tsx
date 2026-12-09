@@ -124,8 +124,8 @@ function PointsChart(p: { gws: SeasonGw[]; sel: number | null; onSel: (gw: numbe
 const Tile = (p: { label: string; value: string | number; hint?: string }) => (
   <div class="rounded-xl bg-card2 p-2 text-center">
     <div class="text-base font-semibold ltr">{p.value}</div>
-    <div class="text-[11px] text-mute">{p.label}</div>
-    {p.hint && <div class="text-[10px] text-mute">{p.hint}</div>}
+    <div class="text-[13px] text-mute">{p.label}</div>
+    {p.hint && <div class="text-[12px] text-mute">{p.hint}</div>}
   </div>
 );
 
@@ -201,12 +201,12 @@ export function Season() {
 
           <Card title="الترتيب العام">
             <RankChart gws={s.gws} sel={sel} onSel={setSel} />
-            <p class="text-[11px] text-mute">فوق = أحسن. دوس على أي جولة للتفاصيل.</p>
+            <p class="text-[13px] text-mute">فوق = أحسن. دوس على أي جولة للتفاصيل.</p>
           </Card>
 
           <Card title="نقطك كل جولة">
             <PointsChart gws={s.gws} sel={sel} onSel={setSel} />
-            <p class="text-[11px] text-mute">العمدان نقطك بعد الخصم، والخط الرمادي متوسط كل اللعيبة.</p>
+            <p class="text-[13px] text-mute">العمدان نقطك بعد الخصم، والخط الرمادي متوسط كل اللعيبة.</p>
           </Card>
 
           {g && (

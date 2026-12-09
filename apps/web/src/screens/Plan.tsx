@@ -113,7 +113,7 @@ export function Plan() {
               onClick={() => setKind(o.kind)}
               class={`min-h-14 rounded-2xl border px-2 text-center ${on ? 'border-brand bg-brand/15' : 'border-line bg-card'}`}
             >
-              <span class={`block text-[15px] font-semibold ${on ? 'text-brand' : ''}`}>
+              <span class={`block text-[17px] font-semibold ${on ? 'text-brand' : ''}`}>
                 {KIND_AR[o.kind]}
                 {o.kind === r.recommended && ' ⭐'}
               </span>
@@ -132,7 +132,7 @@ export function Plan() {
               const sum = (p?: PlanPlayer) => (p ? p.xp.reduce((a, b) => a + b, 0) : 0);
               return (
                 <li key={`${m.out}-${m.in}`} class="flex items-center justify-between gap-2 py-2.5">
-                  <div class="min-w-0 text-[15px]">
+                  <div class="min-w-0 text-[17px]">
                     <div class="text-bad">
                       ⬆️ <PlayerLine pl={o} teams={teams} right={money(st.team?.team.squad.find((s) => s.id === m.out)?.sell ?? o?.price ?? 0)} />
                     </div>
@@ -181,7 +181,7 @@ export function Plan() {
                 return (
                   <span key={id} class="relative rounded-xl bg-card2 px-2.5 py-1.5 text-center text-sm">
                     {(id === cap || id === vice) && (
-                      <span class={`absolute -top-2 -end-1.5 grid h-5 w-5 place-items-center rounded-full text-[10px] font-bold ${id === cap ? 'bg-brand text-bg' : 'bg-line'}`}>{id === cap ? 'C' : 'V'}</span>
+                      <span class={`absolute -top-2 -end-1.5 grid h-5 w-5 place-items-center rounded-full text-[12px] font-bold ${id === cap ? 'bg-brand text-bg' : 'bg-line'}`}>{id === cap ? 'C' : 'V'}</span>
                     )}
                     <Name>{p?.name ?? ''}</Name>
                     <span class="block text-xs text-mute">{x1(p?.xp[0] ?? 0)}</span>
@@ -256,7 +256,7 @@ function Chips(p: { chips: ChipAdvice[]; gw: number }) {
                 {c.perGw.map((x) => (
                   <div key={x.gw} class="flex flex-1 flex-col items-center gap-1">
                     <div class={`w-full rounded-md ${x.gw === c.best?.gw ? 'bg-brand' : 'bg-line'}`} style={{ height: `${8 + (x.gain / max) * 40}px` }} />
-                    <span class="text-[11px] text-mute">{x.gw}</span>
+                    <span class="text-[13px] text-mute">{x.gw}</span>
                   </div>
                 ))}
               </div>

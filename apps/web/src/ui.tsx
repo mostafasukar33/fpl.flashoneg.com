@@ -24,7 +24,7 @@ export function Card(p: { title?: ComponentChildren; id?: string; action?: Compo
     <section id={p.id} class={`rounded-2xl bg-card border border-line p-4 scroll-mt-20 ${p.class ?? ''}`}>
       {(p.title || p.action) && (
         <header class="mb-3 flex items-center justify-between gap-2">
-          <h2 class="text-[15px] font-semibold text-ink">{p.title}</h2>
+          <h2 class="text-[17px] font-semibold text-ink">{p.title}</h2>
           {p.action}
         </header>
       )}
@@ -54,7 +54,7 @@ export function Btn(p: {
       type={p.type ?? 'button'}
       onClick={p.onClick}
       disabled={p.disabled || p.busy}
-      class={`min-h-11 rounded-xl px-4 text-[15px] transition active:scale-[.98] disabled:opacity-50 ${cls} ${p.class ?? ''}`}
+      class={`min-h-11 rounded-xl px-4 text-[17px] transition active:scale-[.98] disabled:opacity-50 ${cls} ${p.class ?? ''}`}
     >
       {p.busy ? '...' : p.children}
     </button>
@@ -65,7 +65,7 @@ export function Toggle(p: { checked: boolean; onChange: (v: boolean) => void; la
   return (
     <label class={`flex min-h-11 items-center justify-between gap-3 py-2 ${p.disabled ? 'opacity-50' : ''}`}>
       <span class="flex-1">
-        <span class="block text-[15px]">{p.label}</span>
+        <span class="block text-[17px]">{p.label}</span>
         {p.hint && <span class="block text-xs text-mute">{p.hint}</span>}
       </span>
       <input

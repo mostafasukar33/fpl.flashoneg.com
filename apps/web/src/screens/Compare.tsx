@@ -84,10 +84,10 @@ export function Compare() {
                     <button class="block w-full truncate font-semibold" onClick={() => navigate(`/player?id=${row.id(r)}`)}>
                       <bdi>{row.name(r)}</bdi>
                     </button>
-                    <span class="block text-[11px] font-normal text-mute ltr">
+                    <span class="block text-[13px] font-normal text-mute ltr">
                       {a.team(row.team(r))} · {POS_EN[row.type(r)]}
                     </span>
-                    <button class="text-[11px] font-normal text-bad" onClick={() => remove(row.id(r))}>
+                    <button class="text-[13px] font-normal text-bad" onClick={() => remove(row.id(r))}>
                       شيل
                     </button>
                   </th>

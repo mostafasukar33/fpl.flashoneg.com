@@ -98,15 +98,15 @@ export function Prices() {
           <div class="grid grid-cols-3 gap-2 text-center">
             <div class="rounded-xl bg-card2 p-2">
               <div class="font-semibold ltr">£{price(tv.team.value)}</div>
-              <div class="text-[11px] text-mute">قيمة الفريق</div>
+              <div class="text-[13px] text-mute">قيمة الفريق</div>
             </div>
             <div class="rounded-xl bg-card2 p-2">
               <div class="font-semibold ltr">£{price(tv.team.sellValue)}</div>
-              <div class="text-[11px] text-mute">لو بعت الكل + البنك</div>
+              <div class="text-[13px] text-mute">لو بعت الكل + البنك</div>
             </div>
             <div class="rounded-xl bg-card2 p-2">
               <div class="font-semibold ltr">£{price(tv.team.bank)}</div>
-              <div class="text-[11px] text-mute">البنك</div>
+              <div class="text-[13px] text-mute">البنك</div>
             </div>
           </div>
           {mineRows.some((x) => Math.abs(x.s.pricePct) >= NEAR) ? (

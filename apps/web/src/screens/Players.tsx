@@ -141,7 +141,7 @@ export function Players() {
         value={f.q}
         onInput={(e) => set({ q: (e.target as HTMLInputElement).value })}
         placeholder="دوّر باسم اللاعب (بالإنجليزي)"
-        class="min-h-11 w-full rounded-xl border border-line bg-card2 px-3 text-[15px]"
+        class="min-h-11 w-full rounded-xl border border-line bg-card2 px-3 text-[17px]"
       />
 
       <div class="flex gap-1.5 overflow-x-auto pb-1">
@@ -250,8 +250,8 @@ export function Players() {
                     </span>
                   </button>
                   <span class="w-14 text-center ltr">
-                    <span class="block text-[15px] font-semibold">{fmtMetric(v, f.sort)}</span>
-                    {f.sort !== 'xp6' && <span class="block text-[10px] text-mute">6ج {r1(sum(xp[id]))}</span>}
+                    <span class="block text-[17px] font-semibold">{fmtMetric(v, f.sort)}</span>
+                    {f.sort !== 'xp6' && <span class="block text-[12px] text-mute">6ج {r1(sum(xp[id]))}</span>}
                   </span>
                 </li>
               );

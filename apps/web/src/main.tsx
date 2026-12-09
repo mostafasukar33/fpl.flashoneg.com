@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import './styles.css';
+import './theme';
 import { api, getToken } from './api';
 import { navigate, useRoute } from './router';
 import { Onboarding } from './screens/Onboarding';
@@ -83,14 +84,14 @@ function TabBar(p: { path: string; unread: number }) {
                   e.preventDefault();
                   navigate(t.path);
                 }}
-                class={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] ${on ? 'text-brand' : 'text-mute'}`}
+                class={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[13px] ${on ? 'text-brand' : 'text-mute'}`}
               >
                 <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <path d={t.icon} />
                 </svg>
                 {t.label}
                 {t.path === '/more' && p.unread > 0 && (
-                  <span class="absolute top-1.5 start-[calc(50%+6px)] min-w-5 rounded-full bg-bad px-1 text-center text-[11px] leading-5 text-white">{p.unread}</span>
+                  <span class="absolute top-1.5 start-[calc(50%+6px)] min-w-5 rounded-full bg-bad px-1 text-center text-[13px] leading-5 text-white">{p.unread}</span>
                 )}
               </a>
             </li>

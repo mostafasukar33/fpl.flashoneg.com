@@ -46,7 +46,7 @@ export function Model() {
       {bt && (
         <>
           <Card>
-            <p class="text-center text-[15px]">
+            <p class="text-center text-[17px]">
               الموديل غلطه أقل من أحسن طريقة بسيطة بـ <b class="text-brand">{better}%</b>
             </p>
             <p class="mt-1 text-center text-xs text-mute">

@@ -86,7 +86,7 @@ function Countdown(p: { gw: number; at: string }) {
         {cells.map(([v, l]) => (
           <div key={l} class="rounded-xl bg-bg/60 py-2">
             <div class={`text-2xl font-bold ${urgent ? 'text-warn' : ''}`}>{String(v).padStart(2, '0')}</div>
-            <div class="text-[11px] text-mute">{l}</div>
+            <div class="text-[13px] text-mute">{l}</div>
           </div>
         ))}
       </div>
@@ -122,10 +122,10 @@ function Stat(p: { label: string; value: string; sub?: string; tone?: 'up' | 'do
 function statusChip(p: PlayerSlim | undefined) {
   if (!p) return null;
   const chance = p.chance_of_playing_next_round;
-  if (p.status === 'a' && (chance === null || chance === 100)) return <span class="rounded-full bg-brand/15 px-2 text-[11px] text-brand">متاح</span>;
+  if (p.status === 'a' && (chance === null || chance === 100)) return <span class="rounded-full bg-brand/15 px-2 text-[13px] text-brand">متاح</span>;
   const tone = p.status === 'd' && (chance ?? 0) >= 50 ? 'bg-warn/15 text-warn' : 'bg-bad/15 text-bad';
   return (
-    <span class={`rounded-full px-2 text-[11px] ${tone}`}>
+    <span class={`rounded-full px-2 text-[13px] ${tone}`}>
       {STATUS_AR[p.status] ?? p.status}
       {chance !== null && chance < 100 ? ` ${chance}%` : ''}
     </span>
@@ -136,14 +136,14 @@ function PlayerRow(p: { sp: SquadPlayer; pl: PlayerSlim | undefined; team: strin
   const { sp, pl } = p;
   return (
     <li class="flex items-start gap-3 py-2.5">
-      <div class="grid h-9 w-11 shrink-0 place-items-center rounded-lg bg-card2 text-[11px] font-semibold text-mute">{p.team}</div>
+      <div class="grid h-9 w-11 shrink-0 place-items-center rounded-lg bg-card2 text-[13px] font-semibold text-mute">{p.team}</div>
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-1.5">
           <span class="font-semibold">
             <Name>{sp.name}</Name>
           </span>
-          {sp.isCaptain && <span class="rounded bg-brand px-1.5 text-[11px] font-bold text-bg">C</span>}
-          {sp.isVice && <span class="rounded bg-card2 px-1.5 text-[11px] font-bold">V</span>}
+          {sp.isCaptain && <span class="rounded bg-brand px-1.5 text-[13px] font-bold text-bg">C</span>}
+          {sp.isVice && <span class="rounded bg-card2 px-1.5 text-[13px] font-bold">V</span>}
           {statusChip(pl)}
         </div>
         <div class="text-xs text-mute">
@@ -154,7 +154,7 @@ function PlayerRow(p: { sp: SquadPlayer; pl: PlayerSlim | undefined; team: strin
       </div>
       <div class="text-end">
         <div class="font-bold">{pl?.event_points ?? sp.eventPoints}</div>
-        <div class="text-[10px] text-mute">آخر جولة</div>
+        <div class="text-[12px] text-mute">آخر جولة</div>
       </div>
     </li>
   );

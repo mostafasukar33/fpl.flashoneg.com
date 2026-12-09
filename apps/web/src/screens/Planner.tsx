@@ -216,7 +216,7 @@ export function Planner() {
                 .map((p) => (
                   <li key={p.id} class={`flex min-h-11 items-center justify-between gap-2 px-3 ${inXi.has(p.id) ? '' : 'opacity-60'}`}>
                     <span class="min-w-0 text-sm">
-                      {lineup?.captain === p.id && <span class="me-1 rounded bg-brand px-1 text-[10px] font-bold text-bg">C</span>}
+                      {lineup?.captain === p.id && <span class="me-1 rounded bg-brand px-1 text-[12px] font-bold text-bg">C</span>}
                       <Name>{p.name}</Name> <span class="text-xs text-mute">{teams[p.team]} · {money(state.sell.get(p.id) ?? p.price)}</span>
                     </span>
                     <span class="flex shrink-0 items-center gap-2">

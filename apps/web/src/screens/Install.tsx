@@ -147,7 +147,7 @@ export function Install() {
         return (
           <Card key={i} title={`${i + 1}. ${s.title}`}>
             <Art />
-            <p class="mt-3 text-[15px] leading-7">{s.body}</p>
+            <p class="mt-3 text-[17px] leading-7">{s.body}</p>
           </Card>
         );
       })}

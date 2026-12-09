@@ -31,9 +31,9 @@ function Row(p: { x: TeamLivePlayer; l: LivePlayer | undefined; name: string; te
     <li class={`flex min-h-12 items-center justify-between gap-2 px-3 py-1.5 ${x.mult === 0 ? 'opacity-60' : ''}`}>
       <span class="min-w-0">
         <span class="flex items-center gap-1.5">
-          {x.captain && x.mult >= 2 && <span class="rounded bg-brand px-1 text-[10px] font-bold text-bg">{x.mult === 3 ? 'TC' : 'C'}</span>}
-          {x.vice && x.mult >= 2 && <span class="rounded bg-brand px-1 text-[10px] font-bold text-bg">C</span>}
-          {x.captain && x.mult < 2 && <span class="rounded border border-line px-1 text-[10px] text-mute">C</span>}
+          {x.captain && x.mult >= 2 && <span class="rounded bg-brand px-1 text-[12px] font-bold text-bg">{x.mult === 3 ? 'TC' : 'C'}</span>}
+          {x.vice && x.mult >= 2 && <span class="rounded bg-brand px-1 text-[12px] font-bold text-bg">C</span>}
+          {x.captain && x.mult < 2 && <span class="rounded border border-line px-1 text-[12px] text-mute">C</span>}
           {x.subIn && <span class="text-xs text-brand">⬆️</span>}
           {x.subOut && <span class="text-xs text-bad">⬇️</span>}
           <span class="truncate text-sm">

@@ -107,12 +107,12 @@ export function League() {
                     <tr key={r.entry} class={`cursor-pointer ${mine ? 'bg-brand/10' : ''}`} onClick={() => setOpen(open === r.entry ? null : r.entry)}>
                       <td class="py-2">
                         {r.rank}
-                        {d !== 0 && <span class={`ms-0.5 text-[10px] ${d > 0 ? 'text-brand' : 'text-bad'}`}>{d > 0 ? '▲' : '▼'}{Math.abs(d)}</span>}
+                        {d !== 0 && <span class={`ms-0.5 text-[12px] ${d > 0 ? 'text-brand' : 'text-bad'}`}>{d > 0 ? '▲' : '▼'}{Math.abs(d)}</span>}
                       </td>
                       <td class="min-w-0 py-2">
                         <div class="truncate font-medium">
                           <Name>{r.name}</Name>
-                          {r.chip && <span class="ms-1 rounded bg-card2 px-1 text-[10px] text-brand">{CHIP_SHORT[r.chip] ?? r.chip}</span>}
+                          {r.chip && <span class="ms-1 rounded bg-card2 px-1 text-[12px] text-brand">{CHIP_SHORT[r.chip] ?? r.chip}</span>}
                         </div>
                         <div class="truncate text-xs text-mute">
                           🧢 <Name>{r.captain ? name(r.captain) : '-'}</Name>
@@ -221,7 +221,7 @@ function Compare(p: { rival: { id: number; mult: number; points: number }[]; min
           </li>
         ))}
       </ul>
-      <p class="mt-1.5 text-[11px] text-mute">الأحمر = مش عندك. الرمادي = عندكم انتو الاتنين.</p>
+      <p class="mt-1.5 text-[13px] text-mute">الأحمر = مش عندك. الرمادي = عندكم انتو الاتنين.</p>
     </div>
   );
 }

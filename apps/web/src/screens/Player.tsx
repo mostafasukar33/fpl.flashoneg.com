@@ -26,8 +26,8 @@ interface Summary {
 const Stat = (p: { label: string; value: string | number; hint?: string }) => (
   <div class="rounded-xl bg-card2 p-2 text-center">
     <div class="text-base font-semibold ltr">{p.value}</div>
-    <div class="text-[11px] text-mute">{p.label}</div>
-    {p.hint && <div class="text-[10px] text-mute">{p.hint}</div>}
+    <div class="text-[13px] text-mute">{p.label}</div>
+    {p.hint && <div class="text-[12px] text-mute">{p.hint}</div>}
   </div>
 );
 
@@ -88,7 +88,7 @@ export function Player() {
       {r && row.news(r) && (
         <Note kind="warn">
           {translateNews(row.news(r)) ?? <bdi>{row.news(r)}</bdi>}
-          {translateNews(row.news(r)) && <span class="mt-1 block text-[11px] opacity-70"><bdi>{row.news(r)}</bdi></span>}
+          {translateNews(row.news(r)) && <span class="mt-1 block text-[13px] opacity-70"><bdi>{row.news(r)}</bdi></span>}
         </Note>
       )}
 
@@ -101,13 +101,13 @@ export function Player() {
                 <div key={g} class="flex flex-1 flex-col items-center gap-1">
                   <span class="text-xs font-semibold ltr">{r1(xp[i] ?? 0)}</span>
                   <div class="w-full rounded-t-md bg-brand/70" style={{ height: `${Math.max(4, ((xp[i] ?? 0) / maxXp) * 90)}px` }} />
-                  <span class="text-[10px] text-mute">ج{g}</span>
+                  <span class="text-[12px] text-mute">ج{g}</span>
                   <div class="flex w-full flex-col gap-[2px]">
                     {games.length === 0 ? (
-                      <span class="rounded border border-dashed border-line text-center text-[10px] text-mute">-</span>
+                      <span class="rounded border border-dashed border-line text-center text-[12px] text-mute">-</span>
                     ) : (
                       games.map((x, j) => (
-                        <span key={j} class="rounded text-center text-[10px] ltr" style={{ background: LEVEL_BG[level(x.xgFor, qAtt)] }}>
+                        <span key={j} class="rounded text-center text-[12px] ltr" style={{ background: LEVEL_BG[level(x.xgFor, qAtt)] }}>
                           {x.home ? a.team(x.opp) : a.team(x.opp).toLowerCase()}
                         </span>
                       ))

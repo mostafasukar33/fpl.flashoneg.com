@@ -80,7 +80,7 @@ export function Inbox(p: { focus: number | null; onRead: (n: number) => void }) 
               onClick={() => toggle(i)}
               class={`w-full rounded-2xl border p-3 text-start transition ${i.read ? 'border-line bg-card' : 'border-brand/40 bg-brand/5'} ${p.focus === i.id ? 'ring-2 ring-brand2' : ''}`}
             >
-              <div class="flex items-center justify-between gap-2 text-[11px] text-mute">
+              <div class="flex items-center justify-between gap-2 text-[13px] text-mute">
                 <span class="rounded-full bg-card2 px-2 py-0.5">{TYPE_LABEL[i.type] ?? i.type}</span>
                 <span title={cairo(i.created_at)}>{ago(i.created_at)}</span>
               </div>
@@ -97,7 +97,7 @@ export function Inbox(p: { focus: number | null; onRead: (n: number) => void }) 
                 </div>
               )}
               {open === i.id && (
-                <div class="mt-2 text-[11px] text-mute">
+                <div class="mt-2 text-[13px] text-mute">
                   {cairo(i.created_at)} · {i.pushed ? 'وصل كإشعار' : 'في الصندوق بس (ساعات الهدوء أو الإشعارات مقفولة)'}
                 </div>
               )}

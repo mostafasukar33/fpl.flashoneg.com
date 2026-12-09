@@ -174,7 +174,7 @@ export function Onboarding() {
         <div class="space-y-4">
           <Card title="نزّل الأبلكيشن على الشاشة الرئيسية">
             <p class="mb-3 text-sm text-mute">على الأيفون، الإشعارات بتشتغل بس لما الأبلكيشن يبقى متنزّل على الشاشة الرئيسية. من Safari:</p>
-            <ol class="space-y-3 text-[15px] leading-7">
+            <ol class="space-y-3 text-[17px] leading-7">
               <li class="flex gap-3">
                 <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-card2 text-sm">1</span>
                 <span>

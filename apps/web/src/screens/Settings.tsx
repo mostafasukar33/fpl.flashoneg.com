@@ -6,6 +6,7 @@ import { navigate } from '../router';
 import type { SettingsView, TeamView } from '../types';
 import { Btn, Card, ErrorBox, Name, Note, Skeleton, Toggle } from '../ui';
 import { APP_VERSION } from '../version';
+import { getTheme, setTheme, type ThemeMode } from '../theme';
 
 interface Lite {
   id: number;
@@ -93,6 +94,38 @@ function Watchlist(p: { ids: number[]; known: Record<number, Lite | PlayerSlim>;
   );
 }
 
+const THEMES: { v: ThemeMode; label: string; icon: string }[] = [
+  { v: 'light', label: 'نهاري', icon: '☀️' },
+  { v: 'dark', label: 'ليلي', icon: '🌙' },
+  { v: 'auto', label: 'زي الموبايل', icon: '📱' },
+];
+
+function ThemePicker() {
+  const [mode, setMode] = useState<ThemeMode>(getTheme());
+  return (
+    <Card title="المظهر">
+      <div role="radiogroup" class="grid grid-cols-3 gap-2">
+        {THEMES.map((t) => (
+          <button
+            key={t.v}
+            type="button"
+            role="radio"
+            aria-checked={mode === t.v}
+            onClick={() => {
+              setTheme(t.v);
+              setMode(t.v);
+            }}
+            class={`flex min-h-16 flex-col items-center justify-center gap-0.5 rounded-xl border text-sm font-semibold transition ${mode === t.v ? 'border-brand bg-brand/10 text-brand' : 'border-line bg-card2 text-ink'}`}
+          >
+            <span aria-hidden class="text-xl leading-none">{t.icon}</span>
+            {t.label}
+          </button>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 export function Settings() {
   const [s, setS] = useState<DeviceSettings | null>(null);
   const [team, setTeam] = useState<TeamView | null>(null);
@@ -173,6 +206,7 @@ export function Settings() {
     return (
       <main class="pt-safe space-y-3 px-4">
         <h1 class="mt-2 text-lg font-bold">الإعدادات</h1>
+        <ThemePicker />
         {err ? <ErrorBox>{err}</ErrorBox> : <Skeleton h="h-64" />}
       </main>
     );
@@ -188,6 +222,8 @@ export function Settings() {
         <span class="text-sm text-brand">{saved}</span>
       </header>
       {err && <ErrorBox>{err}</ErrorBox>}
+
+      <ThemePicker />
 
       <Card title="الإشعارات على الجهاز ده">
         {ps === 'needs-install' ? (

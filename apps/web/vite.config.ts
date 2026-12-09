@@ -14,7 +14,7 @@ function serviceWorker(): Plugin {
       const files = Object.keys(bundle)
         .filter((f) => !f.endsWith('.map') && !/cyrillic|vietnamese|greek|\.woff$/.test(f))
         .map((f) => (f === 'index.html' ? '/' : `/${f}`));
-      const precache = [...files, '/manifest.webmanifest', '/icons/icon-192.png', '/icons/badge-96.png', '/icons/apple-touch-icon-180.png'];
+      const precache = [...files, '/theme.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/badge-96.png', '/icons/apple-touch-icon-180.png'];
       const src = readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8')
         .replace('__VERSION__', VERSION)
         .replace('__PRECACHE__', JSON.stringify(precache));
