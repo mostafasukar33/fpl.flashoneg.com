@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@fpl/core": "*",
+    "highs": "^1.16.0",
     "preact": "^10.27.2"
   },
   "devDependencies": {

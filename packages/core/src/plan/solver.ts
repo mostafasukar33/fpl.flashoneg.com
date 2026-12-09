@@ -255,6 +255,21 @@ function apply(ctx: Ctx, st: State, m: Move): State | null {
   return { squad, sell, bank, moves: [...st.moves, m], value: 0 };
 }
 
+/**
+ * الهدف بتاع planNext لأي مجموعة تبديلات (نفس الحسبة بالظبط): قيمة الفريق على الأفق − 4 × الـ hits + قيمة التخزين.
+ * بنستخدمه نقارن الـ beam search بالـ MILP على نفس المقياس.
+ */
+export function planObjective(i: PlanInput, moves: Move[]): number {
+  const risk = i.risk ?? 'balanced';
+  const weights = (i.weights ?? HORIZON_WEIGHTS).slice(0, i.gws.length);
+  const ctx = makeCtx(i.players, weights, risk);
+  const squad = moves.reduce((sq, m) => sq.map((x) => (x === m.out ? m.in : x)), i.squad.map((s) => s.id));
+  const maxFt = i.maxFt ?? 5;
+  const n = moves.length;
+  const ftAfter = n === 0 ? Math.min(maxFt, i.ft + 1) : n <= i.ft ? Math.min(maxFt, i.ft - n + 1) : 1;
+  return squadValue(ctx, squad) - 4 * Math.max(0, n - i.ft) + ftValue(ftAfter);
+}
+
 /** قرار الجولة الجاية: خزّن / آمن (من غير hits) / جريء (hits لو تستاهل) */
 export function planNext(i: PlanInput): Plan {
   const risk = i.risk ?? 'balanced';

@@ -13,6 +13,8 @@ function serviceWorker(): Plugin {
     generateBundle(_, bundle) {
       const files = Object.keys(bundle)
         .filter((f) => !f.endsWith('.map') && !/cyrillic|vietnamese|greek|\.woff$/.test(f))
+        // HiGHS (الـ MILP) كبير: مش في التحميل المسبق، بيتحمل لما شاشة الخطة تتفتح ويتحفظ بعدها (D33)
+        .filter((f) => !/highs/i.test(f))
         .map((f) => (f === 'index.html' ? '/' : `/${f}`));
       const precache = [...files, '/theme.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/badge-96.png', '/icons/apple-touch-icon-180.png'];
       const src = readFileSync(new URL('./src/sw.js', import.meta.url), 'utf8')
@@ -32,5 +34,7 @@ export default defineConfig({
     target: 'es2022',
     assetsInlineLimit: 0,
   },
+  // الـ worker بصيغة ES عشان HiGHS يتحمل لوحده عند الطلب (code splitting)
+  worker: { format: 'es' },
   server: { proxy: { '/api': 'http://localhost:8787' } },
 });

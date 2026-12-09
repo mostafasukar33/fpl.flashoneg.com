@@ -62,6 +62,8 @@ export interface PlanResult {
   bank: number;
   modelAt: number;
   upTo: number;
+  /** مين حسب الخطة: الـ MILP (الأساسي) ولا الـ beam (الاحتياطي)، وفي قد إيه، وأنهي اختيارات الـ MILP حسّنها */
+  solver?: { kind: 'milp' | 'beam'; ms: number; improved: string[] };
   /** المدى الصادق للجولة الجاية لكل لاعب في التشكيلة والداخلين (المرحلة 7) */
   ranges?: Record<number, [number, number]>;
   ms: number;

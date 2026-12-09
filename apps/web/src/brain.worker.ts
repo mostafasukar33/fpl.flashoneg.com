@@ -16,6 +16,9 @@ import {
   penOrderFromStats,
   planInput,
   planNext,
+  planNextMilp,
+  type LpSolver,
+  type Plan,
   project,
   scoringPts,
   simulate,
@@ -32,7 +35,25 @@ import type { AnalysisResult, BrainRequest, ModelInputsView, OptionView, PlanRes
 
 let last: { input: PlanInput; players: PlanPlayer[] } | null = null;
 
-function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): PlanResult {
+/**
+ * HiGHS (MILP) بيتحمل لما شاشة الخطة تتفتح بس (الـ JS حوالي 170KB والـ wasm حوالي 4MB، ومش في التحميل المسبق).
+ * لو فشل التحميل أو الحل، الـ beam search هو الاحتياطي (D33).
+ */
+let highsP: Promise<LpSolver | null> | null = null;
+function loadHighs(): Promise<LpSolver | null> {
+  highsP ??= (async () => {
+    try {
+      const [{ default: loader }, { default: wasmUrl }] = await Promise.all([import('highs'), import('highs/runtime?url')]);
+      return (await loader({ locateFile: () => wasmUrl })) as unknown as LpSolver;
+    } catch {
+      highsP = null;
+      return null;
+    }
+  })();
+  return highsP;
+}
+
+async function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): Promise<PlanResult> {
   const t0 = performance.now();
   const m = req.model;
   const features = unpackFeatures(m.features);
@@ -45,7 +66,18 @@ function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): PlanResult {
   const gws = m.gws.map((g) => g.id);
   const input = planInput(req.team, players, gws, req.prefs, 'device');
   last = { input, players: input.players };
-  const plan = planNext(input);
+  let plan: Plan = planNext(input);
+  let solver: PlanResult['solver'] = { kind: 'beam', ms: Math.round(performance.now() - t0), improved: [] };
+  const highs = await loadHighs();
+  if (highs) {
+    try {
+      const m = planNextMilp(input, highs, 40, 8);
+      plan = m;
+      solver = { kind: 'milp', ms: m.milp.ms, improved: m.milp.improved };
+    } catch {
+      // الـ beam اللي فوق هو اللي هيتعرض
+    }
+  }
   const pts = scoringPts(m.scoring);
   const haul = new Map<number, number>();
   const ranges = new Map<number, [number, number]>();
@@ -88,6 +120,7 @@ function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): PlanResult {
     bank: input.bank,
     modelAt: m.modelAt,
     upTo: features.gw,
+    solver,
     ranges: Object.fromEntries(ranges),
     ms: Math.round(performance.now() - t0),
   };
@@ -150,7 +183,7 @@ self.onmessage = async (e: MessageEvent<BrainRequest & { id: number }>) => {
   const { id } = e.data;
   try {
     let result: unknown;
-    if (e.data.type === 'plan') result = runPlan(e.data);
+    if (e.data.type === 'plan') result = await runPlan(e.data);
     else if (e.data.type === 'manual') result = runManual(e.data.moves);
     else if (e.data.type === 'analysis') result = runAnalysis(e.data.model);
     else result = await runAccuracy(e.data.token);

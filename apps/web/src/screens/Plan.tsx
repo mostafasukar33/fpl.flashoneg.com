@@ -238,7 +238,7 @@ export function Plan() {
       </Card>
 
       <p class="text-center text-xs text-mute">
-        اتحسبت على موبايلك في {r.ms}ms · الموديل متعلم لحد الجولة {r.upTo} ·{' '}
+        اتحسبت على موبايلك في {r.ms}ms{r.solver?.kind === 'milp' ? ' بالحل الدقيق (MILP)' : ''} · الموديل متعلم لحد الجولة {r.upTo} ·{' '}
         <button class="underline" onClick={() => navigate('/model')}>
           دقة الموديل
         </button>
