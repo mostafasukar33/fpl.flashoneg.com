@@ -288,6 +288,7 @@ export function Home() {
           <Stat label="البنك" value={money(t.bank)} />
           <Stat label="فلوس البيع الحقيقية" value={money(t.sellValue)} sub="لو بعت الكل + البنك" />
           <Stat label="الشيبس الباقية" value={t.chipsLeft.length ? t.chipsLeft.map((c) => CHIP_AR[c.name] ?? c.name).join('، ') : 'مفيش'} sub={t.chipsLeft[0] ? `لحد الجولة ${t.chipsLeft[0].stopEvent}` : undefined} />
+          <Stat label="الشيبس اللي لعبتها" value={t.chipsUsed.length ? t.chipsUsed.map((c) => `${CHIP_AR[c.name] ?? c.name} (ج${c.event})`).join('، ') : 'لسه ولا واحدة'} />
         </div>
       </Card>
 

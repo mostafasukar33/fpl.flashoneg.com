@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import highsLoader from 'highs';
 import {
-  autoSubs, bestLineup, bestSquad, bestSquadFor, chipDeadlineWarnings, chipValues, chipWindows, extendXp, fixtureCounts, naiveChipGw, rng, seasonChipPlan,
+  autoSubs, bestLineup, bestSquad, bestSquadFor, chipDeadlineWarnings, chipToPlay, chipValues, CHIP_MIN_GAIN, chipWindows, extendXp, fixtureCounts, naiveChipGw, rng, seasonChipPlan,
   type LpSolver, type PlanInput, type PlanPlayer, type Position,
 } from '../src/index';
 
@@ -226,5 +226,16 @@ describe('محاكي الموسم', () => {
     expect(naiveChipGw('3xc', { ...w, name: '3xc' }, counts, new Set([26]), 20)).toBe(38);
     expect(naiveChipGw('freehit', { ...w, name: 'freehit' }, counts, new Set(), 20)).toBe(31);
     expect(naiveChipGw('wildcard', { ...w, name: 'wildcard' }, counts, new Set(), 20)).toBe(25);
+  });
+
+  it('شيبة مكسبها صغير ولسه فيه وقت: "استنى" ومتتقالش العبها، وفي آخر جولة ليها: العبها', () => {
+    const mk = (gw: number, gain: number, stopEvent: number) => ({ chip: 'freehit' as const, gw, gain, exact: true, alt: null, startEvent: 15, stopEvent });
+    const low = { items: [mk(15, CHIP_MIN_GAIN - 3.6, 19)], total: 0.4 };
+    low.items.forEach((it: any) => (it.wait = it.gain < CHIP_MIN_GAIN && it.gw < it.stopEvent));
+    expect(chipToPlay(low, 15)).toBeNull();
+    const last = { items: [{ ...mk(19, 0.4, 19), wait: false }], total: 0.4 };
+    expect(chipToPlay(last, 19)?.chip).toBe('freehit');
+    const big = { items: [{ ...mk(15, 9, 19), wait: false }], total: 9 };
+    expect(chipToPlay(big, 15)?.chip).toBe('freehit');
   });
 });

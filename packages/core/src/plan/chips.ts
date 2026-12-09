@@ -242,6 +242,8 @@ export interface ChipPlanItem {
   squad?: number[];
   /** لسه بدري: تقدير، وأحسن جولة تانية بنفس المكسب تقريبًا (مفيش دبل أو بلانك يفرق)، فالجولة مش محددة بجد */
   open?: boolean;
+  /** استنى: المكسب صغير (أقل من CHIP_MIN_GAIN) ولسه فيه جولات قبل ما تضيع، فمتتلعبش دلوقتي */
+  wait?: boolean;
   /** مدى النسخة دي من الشيبة (النص الأول أو التاني) */
   startEvent: number;
   stopEvent: number;
@@ -253,6 +255,14 @@ export interface SeasonChipPlan {
 }
 
 /** توزيع الشيبس على الجولات: كل شيبة في جولة، ومفيش شيبتين في نفس الجولة، وأعلى مجموع */
+/** أقل مكسب (نقط) عشان نقول "العبها" قبل آخر جولة ليها. أقل من كده: استنى، يمكن يجي دبل أو بلانك */
+export const CHIP_MIN_GAIN = 4;
+
+/** الشيبة اللي المفروض تتلعب في الجولة دي فعلًا (مش "لسه بدري" ولا "استنى") */
+export function chipToPlay(plan: SeasonChipPlan | null | undefined, gw: number): ChipPlanItem | null {
+  return plan?.items.find((it) => it.gw === gw && !it.open && !it.wait) ?? null;
+}
+
 export function seasonChipPlan(i: SeasonInput, values = chipValues(i)): SeasonChipPlan {
   const chips = i.chips.filter((c) => values[c.name].length);
   let best: { items: ChipPlanItem[]; total: number } = { items: [], total: -1 };
@@ -287,6 +297,7 @@ export function seasonChipPlan(i: SeasonInput, values = chipValues(i)): SeasonCh
     const others = values[it.chip].filter((v) => !taken.has(v.gw) && v.gw >= it.startEvent && v.gw <= it.stopEvent).sort((a, b) => b.gain - a.gain);
     it.alt = others[0] ? { gw: others[0].gw, gain: others[0].gain } : null;
     it.open = !it.exact && !!it.alt && it.gain - it.alt.gain < 0.05;
+    it.wait = !it.open && it.gain < CHIP_MIN_GAIN && it.gw < it.stopEvent;
   }
   best.items.sort((a, b) => a.gw - b.gw);
   return { items: best.items, total: Math.max(0, best.total) };

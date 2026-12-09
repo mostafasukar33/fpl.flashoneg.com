@@ -143,7 +143,7 @@ async function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): Promise<Pl
       // التذكير بيقول الشيبة اللي في الخطة (السيرفر بياخد ملخص خطة الموبايل)
       for (const o of options)
         if (o.kind === plan.recommended) {
-          o.summary.chips = season.items.map((it) => ({ chip: it.chip, gw: it.open ? null : it.gw, gain: Math.round(it.gain * 10) / 10, stopEvent: it.stopEvent }));
+          o.summary.chips = season.items.map((it) => ({ chip: it.chip, gw: it.open || it.wait ? null : it.gw, gain: Math.round(it.gain * 10) / 10, stopEvent: it.stopEvent }));
           o.summary.chipsPlanned = true;
         }
     }

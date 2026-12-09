@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { bestLineup, CHIP_AR, leagueCaptain, leagueInsight, leagueStance, money, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type ChipPlanItem, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
+import { bestLineup, CHIP_AR, chipToPlay, leagueCaptain, leagueInsight, leagueStance, money, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type ChipPlanItem, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
 import { api, cachedGet } from '../api';
 import { sendPlan, usePlan } from '../brain';
 import type { OptionView } from '../brainTypes';
@@ -76,7 +76,8 @@ export function Plan() {
   const cap = opt.lineup.captain;
   const vice = opt.lineup.vice;
   // خطة الموسم (المرحلة 8) هي اللي بتقرر، ولو مش موجودة: الطريقة القديمة (أحسن جولة في الأفق ومكسب كبير)
-  const seasonNow = r.season?.items.find((it) => it.gw === gw) ?? null;
+  // (الشيبة اللي مكسبها صغير ولسه فيه وقت: "استنى"، متتقالش "فعّلها")
+  const seasonNow = r.season ? chipToPlay(r.season, gw!) : null;
   const chipNow = r.season ? (seasonNow ? { chip: seasonNow.chip } : null) : opt.chips.find((c) => c.best?.gw === gw && (c.best?.gain ?? 0) >= (c.chip === '3xc' ? 7 : 8));
   // الفري هيت أو الوايلد كارد الجولة دي: الـ 15 بتوعه بدل التبديلات (الفري هيت بيرجّع فريقك بعدها، فتبديلات الجولة دي هتضيع)
   const squadChip = seasonNow && (seasonNow.chip === 'freehit' || seasonNow.chip === 'wildcard') && seasonNow.squad ? seasonNow : null;
@@ -239,7 +240,7 @@ export function Plan() {
         </p>
       </Card>
 
-      {r.season ? <SeasonChips plan={r.season} values={r.seasonValues ?? {}} gw={gw!} name={(id) => pm.get(id)?.name ?? String(id)} /> : <Chips chips={opt.chips} gw={gw!} />}
+      {r.season ? <SeasonChips plan={r.season} values={r.seasonValues ?? {}} gw={gw!} name={(id) => pm.get(id)?.name ?? String(id)} used={st.team?.team?.chipsUsed ?? []} /> : <Chips chips={opt.chips} gw={gw!} />}
 
       <Card title="اللي هتعمله في الرسمي">
         <ul class="space-y-1">
@@ -395,15 +396,28 @@ function LeaguePlay(p: { opt: OptionView; pm: Map<number, PlanPlayer>; gw: numbe
 }
 
 /** خطة الشيبس للموسم كله (المرحلة 8): كل شيبة في أنهي جولة، وبكام، وقدام أحسن جولة تانية */
-function SeasonChips(p: { plan: SeasonChipPlan; values: Record<string, { gw: number; gain: number; exact: boolean }[]>; gw: number; name: (id: number) => string }) {
+function SeasonChips(p: { plan: SeasonChipPlan; values: Record<string, { gw: number; gain: number; exact: boolean }[]>; gw: number; name: (id: number) => string; used: { name: string; event: number }[] }) {
   const [open, setOpen] = useState<string | null>(null);
   if (!p.plan.items.length) return null;
   const firstHalf = p.plan.items.filter((it) => it.stopEvent < 20);
   const lastStop = firstHalf.length ? Math.min(...firstHalf.map((it) => it.stopEvent)) : null;
+  const halves: [string, ChipPlanItem[], { name: string; event: number }[]][] = [
+    ['النص الأول (لحد الجولة 19)', firstHalf, p.used.filter((u) => u.event < 20)],
+    ['النص التاني (من الجولة 20): FPL بتديك الأربع شيبس من جديد', p.plan.items.filter((it) => it.stopEvent >= 20), p.used.filter((u) => u.event >= 20)],
+  ];
   return (
     <Card title="خطة الشيبس للموسم">
+      {halves.map(([title, items, used]) => (items.length > 0 || used.length > 0) && (
+      <div key={title} class="mb-3 last:mb-0">
+      <h3 class="mb-2 text-sm font-bold text-mute">{title}</h3>
+      {used.length > 0 && (
+        <p class="mb-2 text-sm">
+          ✅ لعبت: {used.map((u) => `${CHIP_AR[u.name] ?? u.name} (الجولة ${u.event})`).join('، ')}
+        </p>
+      )}
+      {items.length === 0 && <p class="text-sm text-mute">مفيش شيبس فاضلة في النص ده.</p>}
       <ul class="space-y-3">
-        {p.plan.items.map((it) => {
+        {items.map((it) => {
           const key = `${it.chip}:${it.stopEvent}`;
           const vals = p.values[it.chip]?.filter((v) => v.gw <= it.stopEvent && v.gw >= it.startEvent) ?? [];
           const max = Math.max(1, ...vals.map((v) => v.gain));
@@ -413,15 +427,19 @@ function SeasonChips(p: { plan: SeasonChipPlan; values: Record<string, { gw: num
               <button class="flex w-full min-h-11 items-center justify-between text-start" onClick={() => setOpen(open === key ? null : key)} aria-expanded={open === key}>
                 <span>
                   <span class="font-semibold">{CHIP_AR[it.chip]}</span>
-                  <span class="ms-2 text-sm text-mute">{it.stopEvent < 20 ? 'النص الأول' : 'النص التاني'}</span>
                 </span>
-                <span class={`text-sm ${it.gw === p.gw ? 'font-bold text-brand' : ''}`}>
-                  {it.open ? 'لسه بدري' : it.gw === p.gw ? 'الجولة دي' : `الجولة ${it.gw}`}
-                  {!it.open && ` · +${x1(it.gain)}`}
-                  {!it.exact && !it.open && <span class="ms-1 text-xs text-mute">(تقدير)</span>}
+                <span class={`text-sm ${it.gw === p.gw && !it.wait && !it.open ? 'font-bold text-brand' : ''}`}>
+                  {it.open ? 'لسه بدري' : it.wait ? 'استنى' : it.gw === p.gw ? 'الجولة دي' : `الجولة ${it.gw}`}
+                  {!it.open && !it.wait && ` · +${x1(it.gain)}`}
+                  {!it.exact && !it.open && !it.wait && <span class="ms-1 text-xs text-mute">(تقدير)</span>}
                 </span>
               </button>
-              {it.chip === '3xc' && it.captain && !it.open && (
+              {it.wait && (
+                <p class="text-xs text-mute">
+                  أحسن جولة ليها لحد دلوقتي ({it.gw}) هتجيب +{x1(it.gain)} بس، وده قليل. استناها لجولة فيها دبل أو بلانك، ولو مجاش هقولك تلعبها قبل الجولة {it.stopEvent} ما تخلص.
+                </p>
+              )}
+              {it.chip === '3xc' && it.captain && !it.open && !it.wait && (
                 <p class="text-sm text-mute">
                   على {p.name(it.captain.id)} ({x1(it.captain.xp)})
                   {it.captain.p15 !== null && ` · احتمال 15 نقطة أو أكتر ${Math.round(it.captain.p15 * 100)}%`}
@@ -429,7 +447,7 @@ function SeasonChips(p: { plan: SeasonChipPlan; values: Record<string, { gw: num
                 </p>
               )}
               {it.open && <p class="text-xs text-mute">مفيش دبل أو بلانك معروف لسه في مداها، فالجولات شبه بعض. هتتحدد لما الماتشات تتعرف.</p>}
-              {!it.open && diff !== null && it.alt && (
+              {!it.open && !it.wait && diff !== null && it.alt && (
                 <p class="text-xs text-mute">
                   {diff >= 0.05 ? `أحسن من الجولة ${it.alt.gw} بـ ${x1(diff)} نقطة` : `زي الجولة ${it.alt.gw} تقريبًا`}
                 </p>
@@ -451,6 +469,8 @@ function SeasonChips(p: { plan: SeasonChipPlan; values: Record<string, { gw: num
           );
         })}
       </ul>
+      </div>
+      ))}
       <p class="mt-2 text-xs text-mute">الجولات الـ 6 الجاية من التوقعات نفسها، والأبعد تقدير من الدبل والبلانك. اتحسبت على فريقك الحالي.</p>
       {lastStop !== null && lastStop - p.gw <= 4 && (
         <Note kind="warn">
