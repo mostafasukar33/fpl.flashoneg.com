@@ -1,0 +1,18 @@
+{
+  // FPL Pro — Worker واحد: API + محرك الإشعارات + الواجهة (Static Assets)
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "fpl-pro",
+  "main": "src/index.ts",
+  "account_id": "dc15f3583e80c7272c652c7f7b5b4c87",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // ممنوع routes هنا لحد بوابة ب (fpl.flashoneg.com/* بس)
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "kv_namespaces": [{ "binding": "FPL_KV", "id": "__KV_ID__" }],
+  "durable_objects": { "bindings": [{ "name": "BRAIN", "class_name": "Brain" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Brain"] }],
+  // الأكونت عنده 4 من 5 cron triggers على الخطة المجانية، فده التريجر الوحيد المسموح
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true }
+}

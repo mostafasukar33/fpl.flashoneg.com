@@ -1,0 +1,12 @@
+{
+  "name": "@fpl/worker",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dry": "wrangler deploy --dry-run --outdir .wrangler/dry",
+    "tail": "wrangler tail fpl-pro --format json"
+  },
+  "dependencies": { "@fpl/core": "*" }
+}
