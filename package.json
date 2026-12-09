@@ -11,7 +11,8 @@
     "typecheck": "tsc -p packages/core && tsc -p apps/worker && tsc -p apps/web",
     "build": "npm run -w apps/web build",
     "deploy": "npm run build && npm run -w apps/worker deploy",
-    "icons": "NODE_PATH=$(npm root -g) node apps/web/scripts/icons.mjs"
+    "icons": "NODE_PATH=$(npm root -g) node apps/web/scripts/icons.mjs",
+    "baseline": "vite-node scripts/baseline.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260702.1",

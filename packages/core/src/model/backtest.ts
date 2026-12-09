@@ -7,6 +7,7 @@ import type { Fixture, PlayerGw, TeamMatch } from './data';
 import { addGameweek, emptyFeatures, type FeatureState } from './features';
 import { project } from './predict';
 import { fitTeamStrength, type FitOptions } from './teams';
+import { rng } from './montecarlo';
 
 export interface ModelDataset {
   players: { id: number; team: number; type: number; name: string }[];
@@ -15,6 +16,10 @@ export interface ModelDataset {
   teams: TeamMatch[];
   teamIds: number[];
   prior?: FitOptions['prior'];
+  /** فريق كل لاعب في كل جولة لعب فيها (المواسم اللي فاتت: للمنتقلين في نص الموسم) */
+  teamByGw?: Record<number, Record<number, number>>;
+  /** عدد اللي ماسكين كل لاعب في كل جولة (للفرق العشوائية الواقعية) */
+  ownByGw?: Record<number, Record<number, number>>;
 }
 
 export interface Metrics {
@@ -34,9 +39,24 @@ export interface BacktestGw {
   ppg: Metrics;
 }
 
+/** نقط الكابتن: النقط الحقيقية للاعب اللي الموديل حطه رقم 1 */
+export interface CaptainMetrics {
+  /** متوسط النقط الحقيقية لأعلى لاعب في التوقع من كل اللعيبة (لكل جولة) */
+  top1: number;
+  /** متوسط النقط الحقيقية للكابتن اللي الموديل بيختاره من فرق عشوائية واقعية (15 لاعب بالملكية) */
+  squad: number;
+  /** عدد الجولات */
+  gws: number;
+  /** عدد الفرق العشوائية في الجولة */
+  squads: number;
+}
+
 export interface BacktestResult {
   from: number;
   to: number;
+  captain: { model: CaptainMetrics; form: CaptainMetrics; ppg: CaptainMetrics };
+  /** متوسط نقط أعلى 20 في التوقع، محسوب لكل جولة لوحدها وبعدين المتوسط (ده "أحسن 20" في القاعدة الذهبية) */
+  top20PerGw: { model: number; form: number; ppg: number };
   perGw: BacktestGw[];
   overall: { model: Metrics; form: Metrics; ppg: Metrics };
   /** المعايرة: التوقعات مقسمة لشرايح، ولكل شريحة متوسط التوقع ومتوسط الحقيقي */
@@ -93,6 +113,8 @@ export function metrics(pred: number[], actual: number[]): Metrics {
   };
 }
 
+const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+
 function teamFixtureCount(fixtures: Fixture[], gw: number): Map<number, number> {
   const m = new Map<number, number>();
   for (const f of fixtures) {
@@ -101,6 +123,60 @@ function teamFixtureCount(fixtures: Fixture[], gw: number): Map<number, number> 
     m.set(f.away, (m.get(f.away) ?? 0) + 1);
   }
   return m;
+}
+
+/** فريق اللاعب وقت التوقع: آخر فريق لعب له قبل الجولة دي (ولو مفيش، فريقه في البيانات) */
+export function teamAt(ds: ModelDataset, id: number, beforeGw: number, fallback: number): number {
+  if (!ds.teamByGw) return fallback;
+  for (let g = beforeGw - 1; g >= 1; g--) {
+    const t = ds.teamByGw[g]?.[id];
+    if (t !== undefined) return t;
+  }
+  return ds.teamByGw[beforeGw]?.[id] ?? fallback;
+}
+
+const SQUAD_SHAPE: [number, number][] = [[1, 2], [2, 5], [3, 5], [4, 3]];
+
+/**
+ * فرق عشوائية "واقعية": 15 لاعب (2 حراس و5 دفاع و5 وسط و3 هجوم، و3 بالكتير من كل فريق)، والاختيار بالملكية لو موجودة.
+ * بترجع لكل فريق قايمة أماكن اللعيبة في pool. ثابتة بالـ seed عشان المقارنة بين موديلين تبقى على نفس الفرق.
+ */
+export function randomSquads(
+  pool: { team: number; type: number; own: number }[],
+  count: number,
+  seed: number,
+): number[][] {
+  const r = rng(seed);
+  const byType = new Map<number, number[]>();
+  pool.forEach((p, i) => (byType.get(p.type) ?? byType.set(p.type, []).get(p.type)!).push(i));
+  const out: number[][] = [];
+  for (let s = 0; s < count; s++) {
+    const squad: number[] = [];
+    const perTeam = new Map<number, number>();
+    for (const [type, need] of SQUAD_SHAPE) {
+      const cand = (byType.get(type) ?? []).slice();
+      let got = 0;
+      for (let tries = 0; got < need && tries < 400 && cand.length; tries++) {
+        let tot = 0;
+        for (const i of cand) tot += pool[i]!.own + 1;
+        let u = r() * tot;
+        let k = 0;
+        for (; k < cand.length - 1; k++) {
+          u -= pool[cand[k]!]!.own + 1;
+          if (u <= 0) break;
+        }
+        const i = cand[k]!;
+        cand.splice(k, 1);
+        const t = pool[i]!.team;
+        if ((perTeam.get(t) ?? 0) >= 3) continue;
+        perTeam.set(t, (perTeam.get(t) ?? 0) + 1);
+        squad.push(i);
+        got++;
+      }
+    }
+    out.push(squad);
+  }
+  return out;
 }
 
 /** المواصفات لحد جولة معينة (من غير الجولة نفسها) */
@@ -113,21 +189,30 @@ export function featuresUpTo(ds: ModelDataset, beforeGw: number): FeatureState {
   return st;
 }
 
-export function backtest(ds: ModelDataset, from: number, to: number, fit: Partial<FitOptions> = {}): BacktestResult {
-  const slim: PlayerSlim[] = ds.players.map((p) => ({
+export interface BacktestOptions {
+  /** عدد الفرق العشوائية في كل جولة لمقياس الكابتن (0 = من غيره) */
+  squads?: number;
+}
+
+export function backtest(ds: ModelDataset, from: number, to: number, fit: Partial<FitOptions> = {}, opts: BacktestOptions = {}): BacktestResult {
+  const nSquads = opts.squads ?? 100;
+  const base: PlayerSlim[] = ds.players.map((p) => ({
     id: p.id, web_name: p.name, team: p.team, element_type: p.type, now_cost: 50, cost_change_start: 0, cost_change_event: 0,
     status: 'a', chance_of_playing_next_round: null, chance_of_playing_this_round: null, news: '', news_added: null,
     selected_by_percent: '0', form: '0', ep_next: null, event_points: 0, total_points: 0,
   }));
+  const typeOf = new Map(ds.players.map((p) => [p.id, p.type]));
   const playerTeam = new Map(ds.players.map((p) => [p.id, p.team]));
   const st = emptyFeatures();
   const perGw: BacktestGw[] = [];
   const all = { model: [] as number[], form: [] as number[], ppg: [] as number[], actual: [] as number[] };
+  const cap: { model: [number, number]; form: [number, number]; ppg: [number, number]; gws: number } = { model: [0, 0], form: [0, 0], ppg: [0, 0], gws: 0 };
   const startsByGw = new Map<number, Set<number>>();
   for (const [g, rows] of Object.entries(ds.gws)) startsByGw.set(Number(g), new Set(rows.filter((r) => r.st > 0).map((r) => r.id)));
   for (let t = 1; t <= to; t++) {
     if (t >= from) {
       const strength = fitTeamStrength(ds.teams, ds.teamIds, { forGw: t, prior: ds.prior, ...fit });
+      const slim = ds.teamByGw ? base.map((p) => ({ ...p, team: teamAt(ds, p.id, t, p.team) })) : base;
       const proj = project({ players: slim, features: st, strength, fixtures: ds.fixtures, gws: [{ id: t, deadline: '2000-01-01T00:00:00Z' }], ignoreAvailability: true });
       const actualRows = new Map((ds.gws[t] ?? []).map((r) => [r.id, r.pts]));
       // اللعيبة اللي بدأت ماتش على الأقل في آخر 3 جولات (نفس المجموعة للموديل والـ baselines)
@@ -138,6 +223,8 @@ export function backtest(ds: ModelDataset, from: number, to: number, fit: Partia
       const f: number[] = [];
       const pp: number[] = [];
       const a: number[] = [];
+      const meta: { team: number; type: number; own: number }[] = [];
+      const own = ds.ownByGw?.[t - 1] ?? ds.ownByGw?.[t] ?? {};
       for (const pr of proj) {
         if (!pool.has(pr.id) || !(fx.get(pr.team) ?? 0)) continue;
         const feat = st.players[pr.id];
@@ -146,15 +233,38 @@ export function backtest(ds: ModelDataset, from: number, to: number, fit: Partia
         f.push(last.length ? last.reduce((x, y) => x + y, 0) / last.length : 0);
         pp.push(feat && feat.seasonGws ? feat.seasonPts / feat.seasonGws : 0);
         a.push(actualRows.get(pr.id) ?? 0);
+        meta.push({ team: pr.team, type: typeOf.get(pr.id) ?? 3, own: own[pr.id] ?? 0 });
       }
       perGw.push({ gw: t, model: metrics(m, a), form: metrics(f, a), ppg: metrics(pp, a) });
       all.model.push(...m);
       all.form.push(...f);
       all.ppg.push(...pp);
       all.actual.push(...a);
+      if (a.length) {
+        cap.gws++;
+        const squads = nSquads ? randomSquads(meta, nSquads, 1000 + t) : [];
+        for (const [k, pred] of [['model', m], ['form', f], ['ppg', pp]] as const) {
+          let best = 0;
+          for (let i = 1; i < pred.length; i++) if (pred[i]! > pred[best]!) best = i;
+          cap[k][0] += a[best]!;
+          let sq = 0;
+          for (const s of squads) {
+            let b = s[0]!;
+            for (const i of s) if (pred[i]! > pred[b]!) b = i;
+            sq += a[b]!;
+          }
+          if (squads.length) cap[k][1] += sq / squads.length;
+        }
+      }
     }
     addGameweek(st, t, ds.gws[t] ?? [], teamFixtureCount(ds.fixtures, t), playerTeam);
   }
+  const capOf = (k: 'model' | 'form' | 'ppg'): CaptainMetrics => ({
+    top1: cap.gws ? cap[k][0] / cap.gws : 0,
+    squad: cap.gws ? cap[k][1] / cap.gws : 0,
+    gws: cap.gws,
+    squads: nSquads,
+  });
   const bins = [0, 1, 2, 3, 4, 5, 6, 8, 100];
   const calibration = bins.slice(0, -1).map((lo, i) => {
     const hi = bins[i + 1]!;
@@ -165,6 +275,12 @@ export function backtest(ds: ModelDataset, from: number, to: number, fit: Partia
   return {
     from,
     to,
+    captain: { model: capOf('model'), form: capOf('form'), ppg: capOf('ppg') },
+    top20PerGw: {
+      model: avg(perGw.map((g) => g.model.top20)),
+      form: avg(perGw.map((g) => g.form.top20)),
+      ppg: avg(perGw.map((g) => g.ppg.top20)),
+    },
     perGw,
     overall: { model: metrics(all.model, all.actual), form: metrics(all.form, all.actual), ppg: metrics(all.ppg, all.actual) },
     calibration,
