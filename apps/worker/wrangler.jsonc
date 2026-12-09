@@ -9,10 +9,11 @@
   "preview_urls": false,
   // ممنوع routes هنا لحد بوابة ب (fpl.flashoneg.com/* بس)
   "assets": { "directory": "./public", "binding": "ASSETS" },
-  "kv_namespaces": [{ "binding": "FPL_KV", "id": "__KV_ID__" }],
+  "kv_namespaces": [{ "binding": "FPL_KV", "id": "942094076c7945519ba5e723ced534a7" }],
   "durable_objects": { "bindings": [{ "name": "BRAIN", "class_name": "Brain" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Brain"] }],
-  // الأكونت عنده 4 من 5 cron triggers على الخطة المجانية، فده التريجر الوحيد المسموح
-  "triggers": { "crons": ["* * * * *"] },
+  // الأكونت عنده 4 من 5 cron triggers على الخطة المجانية، فده التريجر الوحيد المسموح.
+  // لحد المرحلة 1 نبضة كل 15 دقيقة؛ المرحلة 1 هتخليه كل دقيقة بجدولة داخلية.
+  "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true }
 }
