@@ -33,8 +33,10 @@ export interface PenParams {
 }
 
 export interface MarketParams {
-  /** وزن السوق في الأهداف المتوقعة (0 = موديلنا بس) */
+  /** وزن السوق في الأهداف المتوقعة للفريق (الهجوم). 0 = موديلنا بس */
   weight: number;
+  /** وزن السوق في الأهداف المتقبلة (الدفاع والكلين شيت). لو مش موجود = weight */
+  def?: number;
 }
 
 export interface RangeParams {

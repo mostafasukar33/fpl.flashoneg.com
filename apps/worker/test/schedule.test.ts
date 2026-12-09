@@ -187,3 +187,19 @@ describe('live and league (phase 3)', () => {
     expect(pickJob(s, after, false)).toMatchObject({ name: 'matchday', reason: '2026-12-12' });
   });
 });
+
+describe('أسعار المراهنات (D31)', () => {
+  const now = Date.parse('2026-12-09T10:00:00Z');
+  const fresh = { bootstrap: now - 5 * MIN, eventStatus: now - 5 * MIN, fixtures: now - HOUR };
+  it('مفيش تشغيلة أسعار لو السوق مش داخل في الموديل', () => {
+    expect(pickJob(base({ lastRun: fresh, teams: [] }), now, false, false)).toBeNull();
+  });
+  it('مرتين في اليوم، وكل 3 ساعات في آخر 30 ساعة قبل الديدلاين', () => {
+    expect(pickJob(base({ lastRun: fresh, teams: [] }), now, false, true)?.name).toBe('odds');
+    expect(pickJob(base({ lastRun: { ...fresh, odds: now - 4 * HOUR }, teams: [] }), now, false, true)).toBeNull();
+    const near = DL15 - 20 * HOUR;
+    const f2 = { bootstrap: near - 5 * MIN, eventStatus: near - 5 * MIN, fixtures: near - HOUR, odds: near - 4 * HOUR };
+    expect(pickJob(base({ lastRun: f2, teams: [], done: { 'deadline24:15': 1 } }), near, false, true)?.name).toBe('odds');
+    expect(nextWake(base({ lastRun: { ...fresh, odds: now } }), now, null, true)).toBeLessThanOrEqual(now + INTERVALS.odds);
+  });
+});

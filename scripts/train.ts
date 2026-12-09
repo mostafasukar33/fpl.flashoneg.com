@@ -9,9 +9,9 @@
  */
 import { writeFileSync } from 'node:fs';
 import { backtest, POSITION_BY_TYPE, scoringPts, simulate, withParams, type ModelParams } from '../packages/core/src/index';
-import { HISTORY_SOURCE, HOLDOUT_SEASON, TRAIN_SEASONS, loadCurrent, loadSeason } from './history-data';
+import { CURRENT_SEASON, HISTORY_SOURCE, HOLDOUT_SEASON, ODDS_SOURCE, TRAIN_SEASONS, attachMarket, loadCurrent, loadSeason } from './history-data';
 import {
-  collectBonus, collectMinutes, coordinateSearch, evaluate, fitLinear, fitLogistic, golden, table, type Data, type Eval,
+  collectBonus, collectMinutes, combine, coordinateSearch, evaluate, fitLinear, fitLogistic, golden, objective, score, table, type Data, type Eval,
 } from './train-lib';
 
 const adoptArg = process.argv.find((a) => a.startsWith('--adopt='))?.slice('--adopt='.length).split(',').filter(Boolean) ?? [];
@@ -40,6 +40,13 @@ const d: Data = {
   holdout: { name: HOLDOUT_SEASON, ds: await loadSeason(HOLDOUT_SEASON) },
   current: loadCurrent(),
 };
+// أسعار المراهنات بتتربط بكل ماتش من الأول، بس مش بتأثر غير لما وزن السوق > 0
+const mk = [
+  ...(await Promise.all(d.train.map((t) => attachMarket(t.ds, t.name)))),
+  await attachMarket(d.holdout.ds, d.holdout.name),
+  await attachMarket(d.current, CURRENT_SEASON),
+];
+log(`💹 أسعار المراهنات: ${ODDS_SOURCE} — اتربط ${mk.map((m) => `${m.matched}/${m.total}`).join('، ')} ماتش`);
 const report: string[] = [
   '# تقرير التدريب (اتولّد من `npm run train`)',
   '',
@@ -167,6 +174,45 @@ const final: ModelParams = {
   bonus: pick('bonus') as ModelParams['bonus'],
   range: { ...bestQ, coverage: r3(holdCov) },
 };
+// ج) أسعار المراهنات: مقارنة بالموديل اللي دخل فوق (مش بخط الأساس)، والوزن بيتختار على التدريب بس
+log('💹 ج) أسعار المراهنات...');
+const curEv = evaluate(d, final);
+const trainScore = (p: ModelParams) => combine(d.train.map((t) => score(t.ds, 6, 38, p)));
+// وزنين: واحد للهجوم (أهداف الفريق) وواحد للدفاع (الأهداف المتقبلة والكلين شيت)
+const wRows: string[] = ['| وزن السوق (هجوم / دفاع) | الغلط | الترتيب | أحسن 20 | الكابتن |', '|---|---|---|---|---|'];
+let bestM = { weight: 0.5, def: 0.5 };
+let bestObj = -Infinity;
+for (const att of [0, 0.5, 1])
+  for (const def of [0, 0.5, 1]) {
+    if (att === 0 && def === 0) continue;
+    const s = trainScore(withParams({ market: { weight: att, def } }, final));
+    wRows.push(`| ${att} / ${def} | ${s.mae.toFixed(3)} | ${s.rank.toFixed(3)} | ${s.top20.toFixed(2)} | ${s.cap.toFixed(2)} |`);
+    const o = objective(s, curEv.train);
+    if (o > bestObj) {
+      bestObj = o;
+      bestM = { weight: att, def };
+    }
+  }
+const bestW = `${bestM.weight} / ${bestM.def}`;
+const marketP = withParams({ market: bestM }, final);
+const mEv = evaluate(d, marketP);
+const mWhy: string[] = [];
+for (const k of ['train', 'holdout', 'current'] as const) {
+  const g = golden(mEv[k], curEv[k]);
+  if (!g.ok) mWhy.push(`${k === 'train' ? 'التدريب' : k === 'holdout' ? HOLDOUT_SEASON : 'الموسم الحالي'}: ${g.why.join('، ')}`);
+}
+const mPass = mWhy.length === 0;
+report.push('', '### ج) أسعار المراهنات (football-data.co.uk)', '',
+  `الأسعار قبل الماتش (متوسط السوق) ← احتمالات من غير هامش ← أهداف متوقعة (Poisson) ← دمج مع موديلنا. اتربط ${mk.map((m) => `${m.matched}/${m.total}`).join('، ')} ماتش.`,
+  '', '**البحث عن الوزن على التدريب بس:**', '', ...wRows);
+report.push(table(`ج) السوق بوزن (هجوم / دفاع) ${bestW} (قدام الموديل اللي دخل فوق) ${mPass ? '✅ عدّى' : '❌ ما عدّاش'}`, curEv, mEv));
+if (!mPass) report.push('', `**ليه:** ${mWhy.join(' · ')}`);
+log(`${mPass ? '✅' : '❌'} ج) السوق بوزن ${bestW}${mPass ? '' : ` — ${mWhy.join(' · ')}`}`);
+if (mPass || adoptArg.includes('market')) {
+  final.market = bestM;
+  adopted.push({ name: 'market', ar: `ج) أسعار المراهنات (وزن ${bestW})`, params: marketP, ev: mEv, pass: mPass, why: mWhy });
+}
+
 const forced = adopted.filter((v) => !v.pass).map((v) => v.name);
 const out = { ...final, adopted: adopted.map((v) => v.name), forcedByOwner: forced };
 writeFileSync(new URL('../packages/core/src/model/trained/params.json', import.meta.url), JSON.stringify(out, null, 2) + '\n');

@@ -59,7 +59,7 @@ async function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): Promise<Pl
   const features = unpackFeatures(m.features);
   const strength = fitTeamStrength(m.matches, m.teamIds, { forGw: m.gws[0]!.id, prior: m.prior, iterations: 20 });
   const slim = expandPlayers(m.players);
-  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring, penOrder: m.penOrder ?? penOrderFromStats(m.stats) });
+  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring, penOrder: m.penOrder ?? penOrderFromStats(m.stats), market: m.market });
   const projById = new Map<number, Projection>(proj.map((p) => [p.id, p]));
   const players = toPlanPlayers(proj, slim);
   const pm = new Map(players.map((p) => [p.id, p]));
@@ -131,7 +131,7 @@ function runAnalysis(m: ModelInputsView): AnalysisResult {
   const features = unpackFeatures(m.features);
   const strength = fitTeamStrength(m.matches, m.teamIds, { forGw: m.gws[0]!.id, prior: m.prior, iterations: 20 });
   const slim = expandPlayers(m.players);
-  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring, penOrder: m.penOrder ?? penOrderFromStats(m.stats) });
+  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring, penOrder: m.penOrder ?? penOrderFromStats(m.stats), market: m.market });
   const r1 = (x: number) => Math.round(x * 10) / 10;
   const pts = scoringPts(m.scoring);
   const gws = m.gws.map((g) => g.id);

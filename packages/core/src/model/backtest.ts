@@ -23,6 +23,10 @@ export interface ModelDataset {
   ownByGw?: Record<number, Record<number, number>>;
   /** ترتيب البلنتيات (المواسم اللي فاتت: آخر الموسم) */
   setPieces?: Record<number, { pen: number | null; corner: number | null; dfk: number | null }>;
+  /** اسم كل فريق (لربط أسعار المراهنات) */
+  teamNames?: Record<number, string>;
+  /** الأهداف المتوقعة من أسعار المراهنات لكل ماتش (D31) */
+  market?: Record<number, [number, number]>;
 }
 
 export interface Metrics {
@@ -222,7 +226,7 @@ export function backtest(ds: ModelDataset, from: number, to: number, fit: Partia
     if (t >= from) {
       const strength = fitTeamStrength(ds.teams, ds.teamIds, { forGw: t, prior: ds.prior, ...params.fit, ...fit });
       const slim = ds.teamByGw ? base.map((p) => ({ ...p, team: teamAt(ds, p.id, t, p.team) })) : base;
-      const proj = project({ players: slim, features: st, strength, fixtures: ds.fixtures, gws: [{ id: t, deadline: '2000-01-01T00:00:00Z' }], ignoreAvailability: true, params, penOrder });
+      const proj = project({ players: slim, features: st, strength, fixtures: ds.fixtures, gws: [{ id: t, deadline: '2000-01-01T00:00:00Z' }], ignoreAvailability: true, params, penOrder, market: ds.market });
       const actualRows = new Map((ds.gws[t] ?? []).map((r) => [r.id, r.pts]));
       const fullRows = opts.inspect ? new Map((ds.gws[t] ?? []).map((r) => [r.id, r])) : null;
       // اللعيبة اللي بدأت ماتش على الأقل في آخر 3 جولات (نفس المجموعة للموديل والـ baselines)

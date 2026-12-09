@@ -7,3 +7,4 @@ export * from './montecarlo';
 export * from './players';
 export * from './history';
 export * from './params';
+export * from './market';

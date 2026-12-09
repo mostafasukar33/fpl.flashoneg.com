@@ -17,6 +17,8 @@ export interface ModelInputsView {
   scoring: ScoringConfig | null;
   /** ترتيب البلنتيات (المرحلة 7) */
   penOrder?: Record<number, number | null>;
+  /** الأهداف المتوقعة من أسعار المراهنات لكل ماتش (D31) */
+  market?: Record<number, [number, number]>;
   playersAt: number;
   modelAt: number;
   /** المرحلة 4: إحصائيات كل اللعيبة، وأسامي الفرق، وآخر تغيير في الماتشات */

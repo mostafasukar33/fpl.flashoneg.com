@@ -36,6 +36,9 @@ import {
   featuresStale,
   rebuildFeatures,
   penOrderFromStats,
+  marketByFixture,
+  parseOddsCsv,
+  PARAMS,
   type PlayerGw,
   type Fixture,
   type PlanSummary,
@@ -80,6 +83,9 @@ import { EMPTY_BRAIN, EMPTY_LIVE, EMPTY_STATE, INTERVALS, lastDeadline, nextWake
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
+/** أسعار المراهنات داخلة في الموديل؟ (من ملف الأرقام المتدرب) */
+const MARKET_ON = !!PARAMS.market && (PARAMS.market.weight > 0 || (PARAMS.market.def ?? 0) > 0);
+const ODDS_URL = 'https://www.football-data.co.uk/fixtures.csv';
 export const VERSION = 'phase7c-2026-12-09';
 
 export interface ApiResult {
@@ -278,7 +284,7 @@ export class Brain extends DurableObject<Env> {
     await this.tick(Date.now(), true);
     // لو لسه فيه شغل مستعجل (فريق جديد ← bootstrap) نكمّل بعد ثانيتين، بحد أقصى كام لفة
     const st = this.state();
-    const due = pickJob(st, Date.now(), this.outboxDue(Date.now()));
+    const due = pickJob(st, Date.now(), this.outboxDue(Date.now()), MARKET_ON);
     const n = (this.getMeta<number>('alarm_chain') ?? 0) + 1;
     if (due && n < 6 && (st.staleTeams.length || st.forceBootstrap || due.name === 'deliver')) {
       this.setMeta('alarm_chain', n);
@@ -637,7 +643,7 @@ export class Brain extends DurableObject<Env> {
       engine: {
         lastTick: h.lastTick,
         lastRun: st.lastRun,
-        nextWake: nextWake(st, now, this.outboxNext()),
+        nextWake: nextWake(st, now, this.outboxNext(), MARKET_ON),
         nextDeadline: next,
         reminders: st.done,
         reportedGw: st.reportedGw,
@@ -665,9 +671,9 @@ export class Brain extends DurableObject<Env> {
     if (!force && now < this.sleepUntil) return { job: null, reason: 'sleep' };
     if (this.running) return { job: null, reason: 'busy' };
     const st = this.state();
-    const job = pickJob(st, now, this.outboxDue(now));
+    const job = pickJob(st, now, this.outboxDue(now), MARKET_ON);
     if (!job) {
-      this.sleepUntil = nextWake(st, now, this.outboxNext());
+      this.sleepUntil = nextWake(st, now, this.outboxNext(), MARKET_ON);
       return { job: null, reason: 'idle' };
     }
     this.sleepUntil = 0;
@@ -801,6 +807,8 @@ export class Brain extends DurableObject<Env> {
         return this.jobLive(now);
       case 'matchday':
         return this.jobMatchday(now);
+      case 'odds':
+        return this.jobOdds(now);
     }
   }
 
@@ -1093,8 +1101,40 @@ export class Brain extends DurableObject<Env> {
       gws,
       scoring: this.getMeta<Record<string, any>>('scoring'),
       penOrder: penOrderFromStats(this.getMeta<StatRow[]>('stats')),
+      market: MARKET_ON ? this.getMeta<{ map: Record<number, [number, number]> }>('market')?.map : undefined,
       playersAt: ap.at,
     };
+  }
+
+  /**
+   * أسعار المراهنات المجانية (D31): ملف صغير (حوالي 10KB) فيه ماتشات الأسبوع. لو الموقع واقع، الموديل بيكمل
+   * بموديلنا لوحده، والتشغيلة مش بتتحسب فشل (عشان متطلعش تنبيه "المحرك بيفشل" بسبب موقع برّه).
+   */
+  private async jobOdds(now: number): Promise<string> {
+    const st = this.state();
+    st.lastRun.odds = now;
+    this.setMeta('engine', st);
+    const boot = this.boot();
+    const fx = this.getMeta<Fixture[]>('fx') ?? [];
+    if (!boot) return 'no bootstrap';
+    let text: string;
+    try {
+      const r = await fetch(ODDS_URL, { headers: { 'user-agent': 'fpl-pro (personal use)' }, signal: AbortSignal.timeout(15_000) });
+      if (!r.ok) return `odds http ${r.status}`;
+      text = await r.text();
+    } catch (e) {
+      return `odds fetch failed: ${String((e as Error).message ?? e).slice(0, 100)}`;
+    }
+    const names = Object.fromEntries(boot.teams.map((t) => [t.id, t.name]));
+    const fresh = marketByFixture(parseOddsCsv(text), fx, names);
+    // الماتشات اللي اتجابت قبل كده وفاضلة في الأفق بتفضل (fixtures.csv فيه ماتشات الأسبوع بس)
+    const prev = this.getMeta<{ at: number; map: Record<number, [number, number]> }>('market');
+    const keep = new Set(fx.filter((f) => !f.finished).map((f) => f.id));
+    const map: Record<number, [number, number]> = {};
+    for (const [k, v] of Object.entries(prev?.map ?? {})) if (keep.has(Number(k))) map[Number(k)] = v;
+    Object.assign(map, fresh);
+    this.setMeta('market', { at: now, map });
+    return `odds: ${Object.keys(fresh).length} new, ${Object.keys(map).length} total`;
   }
 
   /** الموديل: قوة الفرق + توقعات كل اللعيبة على الأفق. تشغيلة لوحدها */

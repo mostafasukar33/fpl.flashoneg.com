@@ -6,7 +6,7 @@
  * - fixtures / event-status / الفرق: ملفات صغيرة، كل واحد في تشغيلة.
  */
 
-export type JobName = 'deliver' | 'deadline' | 'report' | 'bootstrap' | 'teams' | 'eventStatus' | 'fixtures' | 'allPlayers' | 'history' | 'model' | 'plan' | 'rivals' | 'live' | 'matchday';
+export type JobName = 'deliver' | 'deadline' | 'report' | 'bootstrap' | 'teams' | 'eventStatus' | 'fixtures' | 'allPlayers' | 'history' | 'model' | 'plan' | 'rivals' | 'live' | 'matchday' | 'odds';
 
 export interface Job {
   name: JobName;
@@ -116,7 +116,16 @@ export const INTERVALS = {
   modelMinGap: 20 * MIN,
   /** سحب الماتشات اللايف (fixtures?event = ملف صغير) وقت الماتشات */
   livePoll: 2 * MIN,
+  /** أسعار المراهنات (football-data.co.uk، D31): مرتين في اليوم، وكل 3 ساعات في آخر 30 ساعة قبل الديدلاين */
+  odds: 12 * HOUR,
+  oddsNearDeadline: 3 * HOUR,
+  oddsWindow: 30 * HOUR,
 } as const;
+
+function oddsInterval(s: EngineState, now: number): number {
+  const d = upcomingDeadline(s, now);
+  return d && d.at - now <= INTERVALS.oddsWindow ? INTERVALS.oddsNearDeadline : INTERVALS.odds;
+}
 
 const since = (s: EngineState, j: JobName, now: number) => now - (s.lastRun[j] ?? 0);
 
@@ -223,7 +232,8 @@ export function rivalsDue(s: EngineState, now: number): Job | null {
 }
 
 /** الشغلانة الجاية، أو null لو مفيش حاجة (التشغيلة تطلع على طول) */
-export function pickJob(s: EngineState, now: number, outboxDue: boolean): Job | null {
+/** marketOn: أسعار المراهنات داخلة في الموديل (params.market)، فتشغيلة الأسعار شغالة */
+export function pickJob(s: EngineState, now: number, outboxDue: boolean, marketOn = false): Job | null {
   if (outboxDue) return { name: 'deliver', reason: 'outbox' };
 
   if (s.report) {
@@ -262,11 +272,12 @@ export function pickJob(s: EngineState, now: number, outboxDue: boolean): Job | 
   if (rv) return rv;
 
   if (since(s, 'fixtures', now) >= INTERVALS.fixtures || !(s.brain ?? EMPTY_BRAIN).fixturesAt) return { name: 'fixtures', reason: 'interval' };
+  if (marketOn && since(s, 'odds', now) >= oddsInterval(s, now)) return { name: 'odds', reason: 'interval' };
   return brainDue(s, now);
 }
 
 /** أقرب وقت ممكن يبقى فيه شغل (عشان التشغيلات اللي قبله تطلع من غير ما تقرا حاجة) */
-export function nextWake(s: EngineState, now: number, outboxNext: number | null): number {
+export function nextWake(s: EngineState, now: number, outboxNext: number | null, marketOn = false): number {
   const c: number[] = [];
   if (outboxNext !== null) c.push(outboxNext);
   const d = upcomingDeadline(s, now);
@@ -277,6 +288,7 @@ export function nextWake(s: EngineState, now: number, outboxNext: number | null)
   if (s.currentGw !== null) c.push((s.lastRun.eventStatus ?? 0) + INTERVALS.eventStatusMatches);
   for (const t of s.teams) c.push(t.updatedAt + INTERVALS.teams);
   c.push((s.lastRun.fixtures ?? 0) + INTERVALS.fixtures);
+  if (marketOn) c.push((s.lastRun.odds ?? 0) + oddsInterval(s, now));
   const b = s.brain ?? EMPTY_BRAIN;
   c.push(b.allPlayersAt + INTERVALS.allPlayers, b.modelAt + INTERVALS.modelMinGap);
   if (d) for (const before of INTERVALS.allPlayersBeforeReminders) c.push(d.at - before);

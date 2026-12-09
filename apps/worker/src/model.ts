@@ -36,6 +36,8 @@ export interface ModelInputs {
   scoring: ScoringConfig | null;
   /** ترتيب البلنتيات (من الإحصائيات) */
   penOrder?: Record<number, number | null>;
+  /** الأهداف المتوقعة من أسعار المراهنات لكل ماتش (D31) */
+  market?: Record<number, [number, number]>;
 }
 
 /** صف نتيجة الموديل المضغوط للسيرفر: [id, pos, team, price, pStart, owned, ...xp] */
@@ -55,7 +57,7 @@ export function runModel(i: ModelInputs, now: number): { result: ModelResult; fe
   const strength = fitTeamStrength(i.matches, i.teamIds, { forGw: i.gws[0]?.id ?? features.gw + 1, prior: i.prior, iterations: 20 });
   // كل اللعيبة (حتى اللي مشيت u: توقعها 0 من الإتاحة، بس ممكن تكون في فريق حد)
   const players = expandPlayers(i.players);
-  const proj = project({ players, features, strength, fixtures: i.fixtures, gws: i.gws, scoring: i.scoring, now: new Date(now), penOrder: i.penOrder });
+  const proj = project({ players, features, strength, fixtures: i.fixtures, gws: i.gws, scoring: i.scoring, now: new Date(now), penOrder: i.penOrder, market: i.market });
   const pm = new Map(players.map((p) => [p.id, p]));
   const rows: XpRow[] = proj.map((x) => {
     const p = pm.get(x.id)!;

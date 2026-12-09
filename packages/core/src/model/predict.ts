@@ -217,11 +217,16 @@ export interface FixtureContext {
   gcHalf: number;
 }
 
-export function fixtureContext(s: TeamStrength, team: number, fx: Fixture): FixtureContext {
+/**
+ * mkt: الأهداف المتوقعة من أسعار المراهنات [صاحب الأرض، الضيف] لو موجودة، وw وزنها (D31).
+ * الدمج في الـ log: exp((1−w)·log(موديلنا) + w·log(السوق)).
+ */
+export function fixtureContext(s: TeamStrength, team: number, fx: Fixture, mkt?: [number, number] | null, w = 0, wDef = w): FixtureContext {
   const home = fx.home === team;
   const rates = matchRates(s, fx.home, fx.away);
-  const lamFor = home ? rates.home : rates.away;
-  const lamAg = home ? rates.away : rates.home;
+  const mix = (model: number, m: number | undefined, k: number) => (m && k > 0 ? Math.exp((1 - k) * Math.log(model) + k * Math.log(m)) : model);
+  const lamFor = mix(home ? rates.home : rates.away, mkt ? (home ? mkt[0] : mkt[1]) : undefined, w);
+  const lamAg = mix(home ? rates.away : rates.home, mkt ? (home ? mkt[1] : mkt[0]) : undefined, wDef);
   const base = baseRates(s, team);
   return {
     fixture: fx.id,
@@ -351,6 +356,8 @@ export interface ProjectInput {
   params?: ModelParams;
   /** ترتيب البلنتيات لكل لاعب (1 = المسدد الأول) */
   penOrder?: Record<number, number | null>;
+  /** الأهداف المتوقعة من أسعار المراهنات لكل ماتش (D31) */
+  market?: Record<number, [number, number]>;
 }
 
 export function project(i: ProjectInput): Projection[] {
@@ -360,11 +367,14 @@ export function project(i: ProjectInput): Projection[] {
   const now = i.now ?? new Date();
   const deadlines = i.gws.map((g) => g.deadline);
   // سياق كل ماتش لكل فريق في كل جولة (مرة واحدة)
+  const mp = (i.params ?? PARAMS).market;
+  const mw = mp?.weight ?? 0;
+  const mwDef = mp?.def ?? mw;
   const ctxByGwTeam = i.gws.map((g) => {
     const m = new Map<number, FixtureContext[]>();
     for (const f of i.fixtures) {
       if (f.event !== g.id) continue;
-      for (const team of [f.home, f.away]) (m.get(team) ?? m.set(team, []).get(team)!).push(fixtureContext(i.strength, team, f));
+      for (const team of [f.home, f.away]) (m.get(team) ?? m.set(team, []).get(team)!).push(fixtureContext(i.strength, team, f, i.market?.[f.id], mw, mwDef));
     }
     return m;
   });

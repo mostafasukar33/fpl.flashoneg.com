@@ -182,6 +182,7 @@ export function buildSeason(season: string, f: SeasonFiles): HistorySeason {
     teamByGw,
     ownByGw,
     setPieces,
+    teamNames: Object.fromEntries(teamsCsv.map((t) => [n(t.id), t.name ?? ''])),
     hasXg,
     hasDc,
   };
