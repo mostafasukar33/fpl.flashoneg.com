@@ -11,7 +11,7 @@
 | المسار | دوره |
 |---|---|
 | `apps/worker` | Cloudflare Worker اسمه `fpl-pro`: API (proxy لـ FPL)، والمحرك (cron)، والإشعارات، والواجهة كـ Static Assets |
-| `apps/web` | الواجهة: Vite + Preact (من المرحلة 1) |
+| `apps/web` | الواجهة (PWA): Vite + Preact + Tailwind v4، والـ build بيطلع في `apps/worker/public` |
 | `packages/core` | العقل المشترك بين السيرفر والموبايل: قواعد اللعبة، والتشفير، والموديل، والـ solver |
 | `docs/` | الخطة، والحالة، والقرارات |
 
@@ -21,9 +21,20 @@ npm install          # مرة واحدة
 npm test             # الاختبارات (vitest)
 npm run typecheck    # فحص الـ types
 
-# النشر (من apps/worker). التوكن جاي من متغير البيئة ومبيتطبعش:
-cd apps/worker
-CLOUDFLARE_API_TOKEN="$cloudflare_api_token" npx wrangler deploy
+npm run build        # الواجهة ← apps/worker/public
+
+# النشر (build + deploy). التوكن جاي من متغير البيئة ومبيتطبعش:
+CLOUDFLARE_API_TOKEN="$cloudflare_api_token" npm run deploy
+
+# قبل وبعد أي تعديل على Cloudflare: snapshot وdiff (قراية بس)
+scripts/cf-snapshot.sh before.json   # ... التعديل ...
+scripts/cf-snapshot.sh after.json && diff before.json after.json
+
+# screenshots للموبايل (390×844، deviceScaleFactor 2)
+BASE=https://fpl-pro.mostafasukar33.workers.dev TOKEN=<device token> OUT=shots NODE_PATH=$(npm root -g) node apps/web/scripts/screens.mjs
+
+# الأيقونات (من SVG بـ Chromium)
+npm run icons
 ```
 
 اختبار القراية الجزئية على ملف bootstrap حقيقي (اختياري):
