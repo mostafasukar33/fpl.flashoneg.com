@@ -13,14 +13,16 @@ const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7).split('
 const highs = (await import('highs')).default as unknown as () => Promise<LpSolver>;
 const solver = await highs();
 
-const seasons = quick ? [HOLDOUT_SEASON] : [...TRAIN_SEASONS, HOLDOUT_SEASON];
+const seasonArg = process.argv.find((a) => a.startsWith('--season='))?.slice(9);
+const seasons = seasonArg ? seasonArg.split(',') : quick ? [HOLDOUT_SEASON] : [...TRAIN_SEASONS, HOLDOUT_SEASON];
 interface Strategy { key: string; ar: string; transfers: 'assistant' | 'none'; chips: ChipPolicy; params?: ModelParams }
 const strategies: Strategy[] = (only?.length === 1 && only[0] === 'sep') ? [] : [
   { key: 'none', ar: 'من غير تبديلات ولا شيبس', transfers: 'none', chips: 'none' },
   { key: 'assist', ar: 'المساعد، من غير شيبس', transfers: 'assistant', chips: 'none' },
   { key: 'naive', ar: 'المساعد + الشيبس بالطريقة البسيطة (أول دبل/بلانك)', transfers: 'assistant', chips: 'naive' },
-  { key: 'planner', ar: 'المساعد + خطة الشيبس (المرحلة 8)', transfers: 'assistant', chips: 'planner' },
-  { key: 'calib', ar: 'المساعد + خطة الشيبس + معايرة المستوى ×1.15', transfers: 'assistant', chips: 'planner', params: withParams({ calib: { mult: 1.15, perApp: 0 } }) },
+  { key: 'planner', ar: 'المساعد + خطة الشيبس (المرحلة 9: الـ -4 بهامش 0.75، والوايلد كارد)', transfers: 'assistant', chips: 'planner' },
+  // المعايرة اترفضت في المرحلة 8 (D35)، وفضلت هنا كمرجع بس لو اتطلبت: --only=calib
+  ...(only?.includes('calib') ? [{ key: 'calib', ar: 'المساعد + خطة الشيبس + معايرة المستوى ×1.15', transfers: 'assistant' as const, chips: 'planner' as const, params: withParams({ calib: { mult: 1.15, perApp: 0 } }) }] : []),
 ].filter((s) => !only || only.includes(s.key));
 
 // "نفس المسار": التبديلات واحدة، ومكسب الشيبس (من غير وايلد كارد) بالنقط الحقيقية في جولتها
@@ -37,6 +39,7 @@ for (const s of seasons) {
     const chips = r.chips.map((c) => `${c.chip}@${c.gw}`).join(' ');
     (totals[st.key] ??= []).push(r.total);
     const line = `| ${s} | ${st.ar} | ${r.gws.length} | ${r.total} | ${r.transfers} | ${r.hits} | ${chips || '—'} |`;
+    if (seasonArg) console.log('ROW', JSON.stringify({ s, key: st.key, total: r.total, line }));
     rows.push(line);
     console.log(line, `${((Date.now() - t0) / 1000).toFixed(0)}s`);
   }
@@ -50,6 +53,7 @@ for (const s of seasons) {
       for (const [k, v] of Object.entries(per)) acc[k] = (acc[k] ?? 0) + v;
       acc.total = (acc.total ?? 0) + r.chipGain;
       const line = `| ${s} | ${pol === 'naive' ? 'الطريقة البسيطة' : 'خطة الشيبس'} | ${r.chips.map((c) => `${c.chip}@${c.gw} (${c.gain! >= 0 ? '+' : ''}${c.gain})`).join(' ')} | ${r.chipGain} |`;
+      if (seasonArg) console.log('SEP', JSON.stringify({ s, pol, per, total: r.chipGain, line }));
       sepRows.push(line);
       console.log(line, `${((Date.now() - t0) / 1000).toFixed(0)}s`);
     }
@@ -79,5 +83,5 @@ const md = [
   '|---|---|---|---|---|',
   ...(['naive', 'planner'] as const).filter((k) => sepTot[k]).map((k) => `| ${k === 'naive' ? 'الطريقة البسيطة' : 'خطة الشيبس'} | ${sepTot[k]!['3xc'] ?? 0} | ${sepTot[k]!.bboost ?? 0} | ${sepTot[k]!.freehit ?? 0} | ${sepTot[k]!.total ?? 0} |`),
 ];
-if (!quick && !only) writeFileSync(new URL('../docs/season-report.md', import.meta.url), md.join('\n') + '\n');
+if (!quick && !only && !seasonArg) writeFileSync(new URL('../docs/season-report.md', import.meta.url), md.join('\n') + '\n');
 console.log(md.slice(-12).join('\n'));

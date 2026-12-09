@@ -129,6 +129,33 @@ describe('الشيبس (المرحلة 8)', async () => {
     expect(plan.total).toBeCloseTo(plan.items.reduce((a, i) => a + i.gain, 0));
   });
 
+  it('المرحلة 9 (D43): البنش بوست بعد الوايلد كارد بجولتين: فريق الوايلد كارد بيتبني والبنش محسوب كامل', () => {
+    const gws = [15, 16, 17, 18, 19, 20];
+    const m = market(7, gws);
+    const players = m.players;
+    // فلوس كفاية عشان الوايلد كارد يقدر يبني بنش كويس
+    const input = { ...m.input, bank: 150 };
+    const counts: Record<number, Record<number, number>> = {};
+    for (let g = 15; g <= 38; g++) counts[g] = Object.fromEntries(Array.from({ length: 20 }, (_, t) => [t + 1, 1]));
+    const chips = [
+      { name: 'wildcard' as const, startEvent: 15, stopEvent: 15 },
+      { name: 'bboost' as const, startEvent: 17, stopEvent: 17 },
+    ];
+    const old = seasonChipPlan({ plan: input, chips, fixtureCount: counts, solver: highs, bbAfterWc: false });
+    const now = seasonChipPlan({ plan: input, chips, fixtureCount: counts, solver: highs });
+    const bb = now.items.find((i) => i.chip === 'bboost')!;
+    const wc = now.items.find((i) => i.chip === 'wildcard')!;
+    expect(bb.afterWc).toBe(true);
+    expect(old.items.find((i) => i.chip === 'bboost')!.afterWc).toBeUndefined();
+    // البنش المحسوب = بنش فريق الوايلد كارد الجديد في جولة البنش بوست، وأحسن من بنش فريق الوايلد كارد العادي
+    const pm = new Map(players.map((p) => [p.id, p]));
+    const bench = (sq: number[]) => bestLineup(sq, 2, (id, g) => pm.get(id)!.xp[g]!, (id) => pm.get(id)!.pos).bench.reduce((a, id) => a + pm.get(id)!.xp[2]!, 0);
+    expect(bb.gain).toBeCloseTo(bench(wc.squad!));
+    expect(bench(wc.squad!)).toBeGreaterThan(bench(old.items.find((i) => i.chip === 'wildcard')!.squad!));
+    valid(wc.squad!, players, input.bank + input.squad.reduce((a, x) => a + x.sell, 0), (p) => input.squad.find((x) => x.id === p.id)?.sell ?? p.price);
+    expect(now.total).toBeCloseTo(now.items.reduce((a, i) => a + i.gain, 0));
+  });
+
   it('نسختين من نفس الشيبة (النص الأول والتاني): كل واحدة بمداها والمقارنة جوه مداها', () => {
     const gws = [15, 16, 17, 18, 19, 20];
     const { input } = market(8, gws);

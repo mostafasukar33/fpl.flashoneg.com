@@ -20,6 +20,8 @@ const BENCH_SMALL = 0.03;
 export const WC_HORIZON = 8;
 /** أوزان الوايلد كارد على 8 جولات (الأقرب أهم) */
 export const WC_WEIGHTS = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65];
+/** مكسب الوايلد كارد = الفرق قدام فريقك × الرقم ده (التبديلات العادية كانت هتجيب جزء من الفرق، D37 وD42) */
+export const WC_SCALE = 0.5;
 
 export type ChipName = 'wildcard' | 'freehit' | 'bboost' | '3xc';
 
@@ -141,6 +143,19 @@ export interface SeasonInput {
   /** احتمال 15 نقطة أو أكتر والمدى للاعب في جولة من الأفق (من الـ Monte Carlo، على الموبايل) */
   haulOf?: (id: number, g: number) => { p15: number; range: [number, number] } | null;
   solver?: LpSolver | null;
+  /** تجارب المرحلة 9: بدل WC_SCALE */
+  wcScale?: number;
+  /** المرحلة 9 (D43): لو البنش بوست في الخطة بعد الوايلد كارد جوه أفقه، فريق الوايلد كارد بيتبني والبنش محسوب كامل في جولة البنش بوست. false = القديم */
+  bbAfterWc?: boolean;
+}
+
+/** فريق الوايلد كارد من الجولة رقم k في الأفق الممدود (8 جولات، بفلوس البيع). benchAt: جولة (في الأفق) البنش بيتحسب فيها كامل */
+function wcSquadAt(i: SeasonInput, ext: { players: PlanPlayer[]; gws: number[] }, k: number, exact: boolean, benchAt?: number) {
+  const sell = new Map(i.plan.squad.map((s) => [s.id, s.sell]));
+  const budget = i.plan.bank + i.plan.squad.reduce((a, s) => a + s.sell, 0);
+  const w = ext.gws.map((_, j) => (j >= k && j < k + WC_HORIZON ? WC_WEIGHTS[j - k]! : 0));
+  const benchFull = benchAt === undefined ? undefined : ext.gws.map((_, j) => j === benchAt);
+  return bestSquad(ext.players, { budget, weights: w, benchFull, costOf: (p) => sell.get(p.id) ?? p.price, perPosition: 30 }, exact ? i.solver : null);
 }
 
 /** التوقعات بعد الأفق: متوسط اللاعب لكل ماتش في الأفق × عدد ماتشات فريقه في الجولة */
@@ -217,14 +232,13 @@ export function chipValues(i: SeasonInput): Record<ChipName, ChipGwValue[]> {
         out.freehit.push({ gw, gain: Math.max(0, bestLineup(fh.squad, k, xpOf, posOf).points - lu.points), exact, squad: exact ? fh.squad : undefined });
       } else {
         // الوايلد كارد: أحسن 15 على 8 جولات من الجولة دي (بفلوس البيع)، قدام فريقك على نفس الجولات
-        const w = ext.gws.map((_, j) => (j >= k && j < k + WC_HORIZON ? WC_WEIGHTS[j - k]! : 0));
-        const wc = bestSquad(ext.players, { budget, weights: w, costOf: (p) => sell.get(p.id) ?? p.price, perPosition: 30 }, exact ? i.solver : null);
+        const wc = wcSquadAt(i, ext, k, exact);
         let gain = 0;
         for (let j = k; j < Math.min(ext.gws.length, k + WC_HORIZON); j++) {
           gain += WC_WEIGHTS[j - k]! * (bestLineup(wc.squad, j, xpOf, posOf).points - bestLineup(squadAt(j), j, xpOf, posOf).points);
         }
         // التبديلات المجانية كانت هتعوّض جزء من الفرق ده من غير الشيبة: بناخد النص (تقدير، D37)
-        out.wildcard.push({ gw, gain: Math.max(0, gain * 0.5), exact, squad: exact ? wc.squad : undefined });
+        out.wildcard.push({ gw, gain: Math.max(0, gain * (i.wcScale ?? WC_SCALE)), exact, squad: exact ? wc.squad : undefined });
       }
     }
   }
@@ -244,6 +258,8 @@ export interface ChipPlanItem {
   open?: boolean;
   /** استنى: المكسب صغير (أقل من CHIP_MIN_GAIN) ولسه فيه جولات قبل ما تضيع، فمتتلعبش دلوقتي */
   wait?: boolean;
+  /** البنش بوست ده محسوب على فريق الوايلد كارد اللي اتبنى ليه (D43) */
+  afterWc?: boolean;
   /** مدى النسخة دي من الشيبة (النص الأول أو التاني) */
   startEvent: number;
   stopEvent: number;
@@ -298,6 +314,30 @@ export function seasonChipPlan(i: SeasonInput, values = chipValues(i)): SeasonCh
     it.alt = others[0] ? { gw: others[0].gw, gain: others[0].gain } : null;
     it.open = !it.exact && !!it.alt && it.gain - it.alt.gain < 0.05;
     it.wait = !it.open && it.gain < CHIP_MIN_GAIN && it.gw < it.stopEvent;
+  }
+  // البنش بوست بعد الوايلد كارد (D43): نعيد بناء فريق الوايلد كارد والبنش محسوب كامل في جولة البنش بوست.
+  // (الـ MILP بيعظّم نفس الهدف + البنش، فالفريق الجديد عمره ما يبقى أسوأ في المجموع)
+  const wcIt = best.items.find((x) => x.chip === 'wildcard' && x.squad);
+  const bbIt = wcIt && best.items.find((x) => x.chip === 'bboost' && x.gw > wcIt.gw && x.gw < wcIt.gw + WC_HORIZON);
+  if (wcIt && bbIt && i.bbAfterWc !== false) {
+    const toGw = Math.min(i.lastGw ?? 38, Math.max(...i.chips.map((c) => c.stopEvent), i.plan.gws[i.plan.gws.length - 1] ?? 0));
+    const ext = extendXp(i.plan.players, i.plan.gws, i.fixtureCount, toGw);
+    const k = ext.gws.indexOf(wcIt.gw);
+    const j = ext.gws.indexOf(bbIt.gw);
+    if (k >= 0 && j > k) {
+      const sq = wcSquadAt(i, ext, k, true, j);
+      if (sq.exact) {
+        const pm = new Map(ext.players.map((p) => [p.id, p]));
+        const xpOf = (id: number, g: number) => pm.get(id)?.xp[g] ?? 0;
+        const lu = bestLineup(sq.squad, j, xpOf, (id) => pm.get(id)!.pos);
+        const bench = lu.bench.reduce((a, id) => a + xpOf(id, j), 0);
+        // البنش بوست هيتلعب على فريق الوايلد كارد ده، فمكسبه = بنشه هو (مش بنش الفريق القديم)
+        wcIt.squad = sq.squad;
+        best.total += bench - bbIt.gain;
+        bbIt.gain = bench;
+        bbIt.afterWc = true;
+      }
+    }
   }
   best.items.sort((a, b) => a.gw - b.gw);
   return { items: best.items, total: Math.max(0, best.total) };

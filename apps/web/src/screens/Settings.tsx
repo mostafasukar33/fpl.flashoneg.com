@@ -306,7 +306,7 @@ export function Settings() {
             </button>
           ))}
         </div>
-        <p class="mt-1 text-xs text-mute">الآمن مبيعملش -4 إلا لو المكسب واضح، وبيبعد عن اللعيبة اللي مش مضمون يلعبوا.</p>
+        <p class="mt-1 text-xs text-mute">المساعد بيقترح -4 لو مكسبها على 6 جولات أكبر من 4 نقط + هامش: آمن 3، ومتوازن 0.75، وجريء 0.5. والآمن كمان بيبعد عن اللعيبة اللي مش مضمون يلعبوا.</p>
 
         <div class="mt-4 flex items-center justify-between gap-2">
           <span class="text-sm">فلوس تفضل في البنك</span>

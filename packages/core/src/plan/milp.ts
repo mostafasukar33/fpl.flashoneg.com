@@ -10,7 +10,7 @@
  */
 import type { Position } from '../scoring/points';
 import {
-  bestLineup, FT_VALUE, ftValue, HORIZON_WEIGHTS, planNext, planObjective, RISK, type Move, type Plan, type PlanInput, type PlanOption, type PlanPlayer,
+  bestLineup, ftValue, HORIZON_WEIGHTS, planNext, planObjective, RISK, type Move, type Plan, type PlanInput, type PlanOption, type PlanPlayer,
 } from './solver';
 
 export interface MilpModel {
@@ -134,8 +134,7 @@ export function buildMilp(i: PlanInput, perPosition = 40, range: { min?: number;
     zs.push(`z${n}`);
     const hits = Math.max(0, n - i.ft);
     const ftAfter = n === 0 ? Math.min(maxFt, i.ft + 1) : n <= i.ft ? Math.min(maxFt, i.ft - n + 1) : 1;
-    let ftv = 0;
-    for (let q = 1; q <= ftAfter && q < FT_VALUE.length; q++) ftv += FT_VALUE[q]!;
+    const ftv = ftValue(ftAfter, i.ftValues);
     obj.push(`${f(ftv - 4 * hits)} z${n}`);
   }
   c(`${zs.join(' + ')} = 1`);
@@ -187,7 +186,7 @@ function ftAfterOf(i: PlanInput, n: number): number {
 /** قيمة الفريق على الأفق من غير الـ hits وقيمة التخزين (نفس s.value في planNext) */
 function squadValueOf(i: PlanInput, moves: Move[]): number {
   const n = moves.length;
-  return planObjective(i, moves) + 4 * Math.max(0, n - i.ft) - ftValue(ftAfterOf(i, n));
+  return planObjective(i, moves) + 4 * Math.max(0, n - i.ft) - ftValue(ftAfterOf(i, n), i.ftValues);
 }
 
 function optionOf(i: PlanInput, kind: PlanOption['kind'], moves: Move[], startValue: number): PlanOption {
@@ -229,7 +228,7 @@ export function planNextMilp(i: PlanInput, solver: LpSolver, perPosition = 40, t
   // جريء: أي عدد، والـ hit لازم يجيب أكتر من 4 + هامش المخاطرة (نفس قاعدة planNext)
   const r = solveMilp(i, solver, perPosition, timeLimit, { min: 1 });
   const safe = byKind.get('safe');
-  const margin = RISK[risk].hitMargin;
+  const margin = i.hitMargin ?? RISK[risk].hitMargin;
   const hits = Math.max(0, r.moves.length - i.ft);
   const okBold = r.moves.length && (hits === 0 || squadValueOf(i, r.moves) - (safe ? squadValueOf(i, safe.moves) : startValue) > hits * (4 + margin));
   const curBold = byKind.get('bold');
@@ -241,7 +240,7 @@ export function planNextMilp(i: PlanInput, solver: LpSolver, perPosition = 40, t
     } else if (curBold) byKind.delete('bold');
   }
   const options = (['roll', 'safe', 'bold'] as const).map((k) => byKind.get(k)).filter((o): o is PlanOption => !!o);
-  const pool = options.filter((o) => o.kind !== 'bold' || risk === 'bold');
+  const pool = options.filter((o) => o.kind !== 'bold' || risk === 'bold' || (i.recommendBold ?? true));
   const recommended = [...pool].sort((a, b) => b.objective - a.objective)[0]!.kind;
   const chosen = options.find((o) => o.kind === recommended)!;
   const squadAfter = chosen.moves.reduce((sq, m) => sq.map((x) => (x === m.out ? m.in : x)), i.squad.map((s) => s.id));

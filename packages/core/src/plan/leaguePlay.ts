@@ -30,6 +30,18 @@ export interface LeagueStance {
  * انت فين: الأول = متقدم. متأخر عن الأول بأكتر من max(8، نص عدد الجولات الفاضلة) = بتطارد. غير كده في النص.
  * (مثلًا: فاضل 24 جولة ← بتطارد لو متأخر 12 نقطة أو أكتر. فاضل 4 ← 8 نقط أو أكتر.)
  */
+/** صفحة الترتيب في FPL فيها 50 */
+export const STANDINGS_PAGE = 50;
+
+/**
+ * المرحلة 9 (هـ): صفحات الترتيب اللي محتاجينها لدوري كبير. الأولى (فيها الأول والتاني)، وصفحتك لو انت بعد الـ 50.
+ * يعني طلبين بالكتير لأي دوري مهما كان حجمه.
+ */
+export function standingsPages(myRank: number | null | undefined): number[] {
+  if (!myRank || myRank <= STANDINGS_PAGE) return [1];
+  return [1, Math.ceil(myRank / STANDINGS_PAGE)];
+}
+
 export function leagueStance(rows: StandingRow[], me: number, nextGw: number): LeagueStance | null {
   const mine = rows.find((r) => r.entry === me);
   if (!mine || rows.length < 2) return null;

@@ -111,6 +111,22 @@ describe('solver: transfers', () => {
     if (bold) expect(bold.gain).toBeGreaterThan(bold.hits * 4);
     expect(plan.options.find((o) => o.kind === 'safe')!.moves.map((m) => m.out)).toContain(out1);
   });
+  it('المرحلة 9 (D41): الـ -4 بتتقترح في "متوازن" لو مكسبها أكبر من 4 + 0.75، والقديم (recommendBold: false) عمره ما يقترحها', () => {
+    const pl = league();
+    const squad = squadOf(pl);
+    // لاعبين في الفريق هيغيبوا الـ 6 جولات، وتبديلة مجانية واحدة: التانية تستاهل -4 بوضوح
+    const outs = [squad[2]!.id, squad[7]!.id];
+    const pl2 = pl.map((p) => (outs.includes(p.id) ? { ...p, xp: [0, 0, 0, 0, 0, 0] } : p));
+    const input: PlanInput = { players: pl2, squad, bank: 100, ft: 1, gws: [1, 2, 3, 4, 5, 6] };
+    const now = planNext(input);
+    expect(now.recommended).toBe('bold');
+    const rec = now.options.find((o) => o.kind === 'bold')!;
+    expect(rec.hits).toBeGreaterThanOrEqual(1);
+    expect(rec.gain).toBeGreaterThan(rec.hits * (4 + 0.75));
+    expect(planNext({ ...input, recommendBold: false }).recommended).not.toBe('bold');
+    // الهامش الكبير (آمن = 3) بيمنعها لو المكسب مش كفاية
+    expect(planNext({ ...input, hitMargin: 1000 }).recommended).not.toBe('bold');
+  });
   it('free-transfer value is concave and capped', () => {
     expect(ftValue(1)).toBeGreaterThan(0);
     expect(ftValue(2) - ftValue(1)).toBeLessThan(ftValue(1));

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { bestLineup, CHIP_AR, chipToPlay, leagueCaptain, leagueInsight, leagueStance, money, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type ChipPlanItem, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
+import { bestLineup, CHIP_AR, chipToPlay, leagueCaptain, leagueInsight, leagueStance, money, standingsPages, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type ChipPlanItem, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
 import { api, cachedGet } from '../api';
 import { sendPlan, usePlan } from '../brain';
 import type { OptionView } from '../brainTypes';
@@ -278,7 +278,7 @@ export function Plan() {
   );
 }
 
-function leaguesOf(tv: { team: { leagues: { id: number; name: string; size: number | null }[] }; followed?: number[] } | null) {
+function leaguesOf(tv: { team: { leagues: { id: number; name: string; size: number | null; rank: number | null }[] }; followed?: number[] } | null) {
   const ls = tv?.team.leagues ?? [];
   return ls.filter((l) => (tv?.followed?.length ? tv.followed.includes(l.id) : (l.size ?? 0) <= 100));
 }
@@ -295,7 +295,7 @@ const MODE_AR = { lead: 'انت متقدم: المساعد بيميل للأما
  * اللعب على الدوري (المرحلة 8، D38): ترتيبك من جدول الدوري دلوقتي، والملكية الفعلية (EO) من تشكيلات منافسينك في آخر ديدلاين.
  * الكابتن: متقدم ← اللي معظمهم ماسكينه، بتطارد ← اللي سقفه عالي ومحدش ماسكه. ومعاه الحسبة.
  */
-function LeaguePlay(p: { opt: OptionView; pm: Map<number, PlanPlayer>; gw: number; teamId: number; leagues: { id: number; name: string; size: number | null }[] }) {
+function LeaguePlay(p: { opt: OptionView; pm: Map<number, PlanPlayer>; gw: number; teamId: number; leagues: { id: number; name: string; size: number | null; rank: number | null }[] }) {
   const [sel, setSel] = useState<number | null>(null);
   const id = sel ?? p.leagues[0]?.id ?? null;
   const [data, setData] = useState<{ rows: { entry: number; total: number; rank: number }[]; league: LeagueResp | null } | null>(null);
@@ -303,7 +303,15 @@ function LeaguePlay(p: { opt: OptionView; pm: Map<number, PlanPlayer>; gw: numbe
     if (!id) return;
     setData(null);
     Promise.all([
-      cachedGet<{ standings: { results: { entry: number; total: number; rank: number }[] } }>(`/api/fpl/leagues-classic/${id}/standings/`).then((r) => r.data.standings.results.map((x) => ({ entry: x.entry, total: x.total, rank: x.rank }))),
+      // الصفحة الأولى، وصفحتك لو ترتيبك بعد الـ 50 (المرحلة 9)
+      Promise.all(
+        standingsPages(p.leagues.find((l) => l.id === id)?.rank).map((pg) =>
+          cachedGet<{ standings: { results: { entry: number; total: number; rank: number }[] } }>(`/api/fpl/leagues-classic/${id}/standings/${pg > 1 ? `?page_standings=${pg}` : ''}`),
+        ),
+      ).then((rs) => {
+        const seen = new Set<number>();
+        return rs.flatMap((r) => r.data.standings.results).filter((x) => !seen.has(x.entry) && seen.add(x.entry)).map((x) => ({ entry: x.entry, total: x.total, rank: x.rank }));
+      }),
       api<LeagueResp>('GET', `/api/league?id=${id}`).catch(() => null),
     ])
       .then(([rows, league]) => setData({ rows, league }))
@@ -446,6 +454,7 @@ function SeasonChips(p: { plan: SeasonChipPlan; values: Record<string, { gw: num
                   {it.captain.range && ` · المدى ${it.captain.range[0]}–${it.captain.range[1]}`}
                 </p>
               )}
+              {it.afterWc && !it.open && !it.wait && <p class="text-xs text-mute">على فريق الوايلد كارد: الوايلد كارد بيجيب بنش قوي عشان البنش بوست ده.</p>}
               {it.open && <p class="text-xs text-mute">مفيش دبل أو بلانك معروف لسه في مداها، فالجولات شبه بعض. هتتحدد لما الماتشات تتعرف.</p>}
               {!it.open && !it.wait && diff !== null && it.alt && (
                 <p class="text-xs text-mute">

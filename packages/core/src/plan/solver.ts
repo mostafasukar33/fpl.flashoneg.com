@@ -45,6 +45,15 @@ export interface PlanInput {
   /** حجم البحث: الموبايل أكبر من السيرفر */
   beam?: number;
   candidates?: number;
+  /** تجارب المرحلة 9: هامش الـ hit بدل هامش ملف المخاطرة */
+  hitMargin?: number;
+  /**
+   * الجريء (فيه -4) ينفع يبقى الاقتراح الأساسي في أي ملف مخاطرة لو عدّى هامشه (المرحلة 9، D41). الافتراضي true.
+   * false = القديم: الجريء بيتقترح في ملف "جريء" بس (وده اللي كان مخلي المساعد عمره ما ياخد -4).
+   */
+  recommendBold?: boolean;
+  /** قيمة تخزين التبديلات المجانية بدل FT_VALUE */
+  ftValues?: number[];
 }
 
 export const HORIZON_WEIGHTS = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
@@ -52,7 +61,8 @@ export const HORIZON_WEIGHTS = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
 export const FT_VALUE = [0, 1.6, 1.2, 0.9, 0.6, 0.3];
 export const RISK = {
   safe: { hitMargin: 3, minutesWeight: 0.35 },
-  balanced: { hitMargin: 1.5, minutesWeight: 0.2 },
+  // المرحلة 9 (D41): كانت 1.5، والمحاكي (48 موسم) قال 0.75 أحسن بحوالي 30 نقطة في الموسم
+  balanced: { hitMargin: 0.75, minutesWeight: 0.2 },
   bold: { hitMargin: 0.5, minutesWeight: 0 },
 } as const;
 
@@ -193,9 +203,9 @@ function squadValue(ctx: Ctx, squad: number[], from = 0): number {
   return v;
 }
 
-export function ftValue(n: number): number {
+export function ftValue(n: number, table: number[] = FT_VALUE): number {
   let v = 0;
-  for (let k = 1; k <= n && k < FT_VALUE.length; k++) v += FT_VALUE[k]!;
+  for (let k = 1; k <= n && k < table.length; k++) v += table[k]!;
   return v;
 }
 
@@ -267,7 +277,7 @@ export function planObjective(i: PlanInput, moves: Move[]): number {
   const maxFt = i.maxFt ?? 5;
   const n = moves.length;
   const ftAfter = n === 0 ? Math.min(maxFt, i.ft + 1) : n <= i.ft ? Math.min(maxFt, i.ft - n + 1) : 1;
-  return squadValue(ctx, squad) - 4 * Math.max(0, n - i.ft) + ftValue(ftAfter);
+  return squadValue(ctx, squad) - 4 * Math.max(0, n - i.ft) + ftValue(ftAfter, i.ftValues);
 }
 
 /** قرار الجولة الجاية: خزّن / آمن (من غير hits) / جريء (hits لو تستاهل) */
@@ -302,7 +312,7 @@ export function planNext(i: PlanInput): Plan {
   start.value = squadValue(ctx, start.squad);
   const ftAfter = (moves: number) => (moves === 0 ? Math.min(maxFt, i.ft + 1) : moves <= i.ft ? Math.min(maxFt, i.ft - moves + 1) : 1);
   const hits = (moves: number) => Math.max(0, moves - i.ft);
-  const objective = (s: State) => s.value - 4 * hits(s.moves.length) + ftValue(ftAfter(s.moves.length));
+  const objective = (s: State) => s.value - 4 * hits(s.moves.length) + ftValue(ftAfter(s.moves.length), i.ftValues);
 
   const beam = i.beam ?? 12;
   const maxMoves = Math.min(i.ft + 2, 6);
@@ -327,7 +337,7 @@ export function planNext(i: PlanInput): Plan {
     all.push(...level);
     if (!level.length) break;
   }
-  const margin = RISK[risk].hitMargin;
+  const margin = i.hitMargin ?? RISK[risk].hitMargin;
   const toOption = (kind: PlanOption['kind'], s: State): PlanOption => {
     const lu = bestLineup(s.squad, 0, (id, g) => ctx.p.get(id)?.xp[g] ?? 0, (id) => ctx.p.get(id)!.pos);
     return {
@@ -351,7 +361,7 @@ export function planNext(i: PlanInput): Plan {
   if (free) options.push(toOption('safe', free));
   if (boldState && (!free || key(boldState) !== key(free))) options.push(toOption('bold', boldState));
   // الموصى بيه: أحسن هدف بين "خزّن" و"آمن". الجريء اختيار جنبهم، ويبقى الموصى بيه بس لو ملف المخاطرة جريء
-  const pool = options.filter((o) => o.kind !== 'bold' || risk === 'bold');
+  const pool = options.filter((o) => o.kind !== 'bold' || risk === 'bold' || (i.recommendBold ?? true));
   const recommended = pool.sort((a, b) => b.objective - a.objective)[0]!.kind;
   const chosen = options.find((o) => o.kind === recommended)!;
   const squadAfter = chosen.moves.reduce((sq, m) => sq.map((x) => (x === m.out ? m.in : x)), start.squad);

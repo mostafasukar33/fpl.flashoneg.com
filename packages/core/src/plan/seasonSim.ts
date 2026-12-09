@@ -16,7 +16,7 @@ import { PARAMS, type ModelParams } from '../model/params';
 import { teamAt, type ModelDataset } from '../model/backtest';
 import { POSITION_BY_TYPE, type Position } from '../scoring/points';
 import { sellingPrice } from '../rules/transfers';
-import { bestLineup, planNext, type PlanPlayer, type Risk } from './solver';
+import { bestLineup, planNext, type PlanInput, type PlanPlayer, type Risk } from './solver';
 import { bestSquad, chipValues, fixtureCounts, seasonChipPlan, type ChipName, type ChipWindow } from './chips';
 import type { LpSolver } from './milp';
 
@@ -34,6 +34,19 @@ export interface SimOptions {
   /** حجم بحث المساعد (أصغر = أسرع) */
   beam?: number;
   candidates?: number;
+  /** تجارب المرحلة 9 على المساعد: الهامش، والجريء كاقتراح، وقيمة التخزين */
+  plan?: Pick<PlanInput, 'hitMargin' | 'recommendBold' | 'ftValues'>;
+  /**
+   * المرحلة 9 (د): بداية عشوائية واقعية. توقع كل لاعب بيتضرب في رقم عشوائي ثابت (لوغاريتمي، الانحراف startNoise)
+   * قبل ما نبني أحسن 15 بـ 100 مليون، فكل seed بيدي فريق بداية مختلف بس معقول. من غيره: أحسن 15 بالظبط (زي المرحلة 8).
+   */
+  startSeed?: number;
+  /** المرحلة 9 (ج): بدل WC_SCALE، والبنش بوست بعد الوايلد كارد (D43) */
+  wcScale?: number;
+  bbAfterWc?: boolean;
+  /** المرحلة 9 (ج): الشيبة دي تتلعب في الجولة دي بالعافية (عشان نقيس مكسبها الحقيقي قدام من غيرها) */
+  forceChip?: { chip: ChipName; gw: number };
+  startNoise?: number;
   /** الشيبس المتاحة (الافتراضي: نسختين بقواعد الموسم الحالي) */
   chipWindows?: ChipWindow[];
   /**
@@ -60,6 +73,8 @@ export interface SeasonSimResult {
   chips: { chip: ChipName; gw: number; points: number; gain?: number }[];
   /** "نفس المسار": مجموع مكسب الشيبس بالنقط الحقيقية */
   chipGain: number;
+  /** forceChip وايلد كارد: الفرق المتوقع على 8 جولات قبل الضرب في WC_SCALE */
+  wcEstimate?: number;
 }
 
 export const DEFAULT_CHIPS: ChipWindow[] = [
@@ -117,6 +132,18 @@ export function naiveChipGw(name: ChipName, w: ChipWindow, counts: Record<number
     return d ? d - 1 : range[Math.floor(range.length / 2)]!;
   }
   return range.find(isDouble) ?? range[range.length - 1]!;
+}
+
+/** رقم عشوائي ثابت من seed (عشان التجربة تتعاد بنفس النتيجة) */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Record<number, number>> }, o: SimOptions = {}): SeasonSimResult {
@@ -177,7 +204,16 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
 
       // فريق البداية: أحسن 15 على الأفق بـ 100 مليون
       if (!holding.length) {
-        const sq = bestSquad(players, { budget: 1000, weights: [1, 0.9, 0.8, 0.7, 0.6, 0.5].slice(0, gwsH.length) }, o.solver);
+        const rnd = o.startSeed ? mulberry32(o.startSeed) : null;
+        const sd = o.startNoise ?? 0.4;
+        const noisy = rnd
+          ? players.map((p) => {
+              const z = Math.sqrt(-2 * Math.log(rnd() || 1e-9)) * Math.cos(2 * Math.PI * rnd());
+              const k = Math.exp(sd * z);
+              return { ...p, xp: p.xp.map((v) => v * k) };
+            })
+          : players;
+        const sq = bestSquad(noisy, { budget: 1000, weights: [1, 0.9, 0.8, 0.7, 0.6, 0.5].slice(0, gwsH.length) }, o.solver);
         holding = sq.squad.map((id) => ({ id, buy: pm.get(id)!.price }));
         bank = 1000 - holding.reduce((a, h) => a + h.buy, 0);
         ft = 1;
@@ -190,13 +226,14 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
       const avail = open.filter(({ w }) => w.startEvent <= t);
       const squadInput = () => ({
         players, squad: holding.map((h) => ({ id: h.id, sell: sellOf(h) })), bank, ft, gws: gwsH, risk,
-        beam: o.beam ?? 4, candidates: o.candidates ?? 30,
+        beam: o.beam ?? 4, candidates: o.candidates ?? 30, ...o.plan,
       });
       if (chipPolicy === 'planner' && avail.length) {
         // نخطط للشيبس المتاحة دلوقتي بس (نسخة النص التاني بتدخل من الجولة 20)
         const chips = avail.map(({ w }) => ({ ...w, startEvent: Math.max(w.startEvent, t) }));
-        const vals = chipValues({ plan: squadInput(), chips, fixtureCount: counts, solver: o.solver });
-        const pl = seasonChipPlan({ plan: squadInput(), chips, fixtureCount: counts, solver: o.solver }, vals);
+        const si = { plan: squadInput(), chips, fixtureCount: counts, solver: o.solver, wcScale: o.wcScale, bbAfterWc: o.bbAfterWc };
+        const vals = chipValues(si);
+        const pl = seasonChipPlan(si, vals);
         const now = pl.items.find((it) => it.gw === t);
         if (now) {
           chip = now.chip;
@@ -219,6 +256,15 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
         }
       }
 
+      if (o.forceChip?.gw === t) {
+        chip = o.forceChip.chip;
+        if (chip === 'wildcard') {
+          // التقدير اللي الخطة كانت هتشوفه (من غير الضرب في WC_SCALE)، عشان نقارنه بالمكسب الحقيقي
+          const v = chipValues({ plan: squadInput(), chips: [{ name: 'wildcard', startEvent: t, stopEvent: t }], fixtureCount: counts, solver: o.solver, wcScale: 1 });
+          res.wcEstimate = v.wildcard[0]?.gain ?? 0;
+          chipSquad = v.wildcard[0]?.squad ?? null;
+        }
+      }
       // في "نفس المسار" الشيبة مبتأثرش على التبديلات ولا التشكيلة، ومكسبها بيتحسب تحت لوحده
       const played_chip = chip;
       if (o.separable) chip = null;

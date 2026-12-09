@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { leagueCaptain, leagueStance, transferLeagueLabel } from '../src/index';
+import { leagueCaptain, leagueStance, standingsPages, transferLeagueLabel } from '../src/index';
 
 describe('اللعب على الدوري (المرحلة 8)', () => {
+  it('المرحلة 9: الدوري الكبير بيجيب الصفحة الأولى وصفحتك بس (طلبين بالكتير)', () => {
+    expect(standingsPages(null)).toEqual([1]);
+    expect(standingsPages(12)).toEqual([1]);
+    expect(standingsPages(50)).toEqual([1]);
+    expect(standingsPages(51)).toEqual([1, 2]);
+    expect(standingsPages(1234)).toEqual([1, 25]);
+    // ترتيبك 75 في دوري 120: الأول من الصفحة 1 وانت من الصفحة 2، والحسبة شغالة
+    const rows = [{ entry: 1, total: 900, rank: 1 }, { entry: 2, total: 890, rank: 2 }, { entry: 99, total: 800, rank: 75 }];
+    expect(leagueStance(rows, 99, 15)).toMatchObject({ mode: 'chase', rank: 75, behind: 100 });
+  });
   const rows = [
     { entry: 1, total: 900, rank: 1 },
     { entry: 2, total: 880, rank: 2 },
