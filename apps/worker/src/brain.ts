@@ -80,7 +80,7 @@ import { EMPTY_BRAIN, EMPTY_LIVE, EMPTY_STATE, INTERVALS, lastDeadline, nextWake
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-export const VERSION = 'phase7b-2026-12-09';
+export const VERSION = 'phase7c-2026-12-09';
 
 export interface ApiResult {
   status: number;

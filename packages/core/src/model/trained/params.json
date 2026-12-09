@@ -1,6 +1,6 @@
 {
   "version": "phase7-2026-12-09",
-  "trainedAt": "2026-12-09T14:09:46.939Z",
+  "trainedAt": "2026-12-09T14:26:51.538Z",
   "seasons": [
     "2023-24",
     "2024-25"
@@ -21,15 +21,47 @@
     "cardMin": 900,
     "bnMin": 600
   },
-  "minutes": null,
+  "minutes": {
+    "start": [
+      -3.064,
+      0.427,
+      2.585,
+      1.909,
+      0.565,
+      0.142,
+      0,
+      0,
+      0
+    ],
+    "m60": [
+      0.2,
+      0.6
+    ],
+    "sub": [
+      0.2,
+      0.8
+    ],
+    "blend": 1,
+    "up": 0
+  },
   "bonus": null,
-  "pens": null,
+  "pens": {
+    "xgPerPen": 0.76,
+    "perMatch": 0.13,
+    "weight": 1
+  },
   "market": null,
   "range": {
     "lo": 0.2,
     "hi": 0.85,
     "coverage": 0.8
   },
-  "adopted": [],
-  "forcedByOwner": []
+  "adopted": [
+    "minutes",
+    "pens"
+  ],
+  "forcedByOwner": [
+    "minutes",
+    "pens"
+  ]
 }

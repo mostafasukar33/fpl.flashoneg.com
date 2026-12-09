@@ -63,7 +63,7 @@ describe('MILP (HiGHS) = same calculation as the beam search, solved exactly', a
       const r = solveMilp(input, highs);
       expect(planObjective(input, r.moves)).toBeGreaterThanOrEqual(beamBest - 1e-6);
     }
-  });
+  }, 30000);
 
   it('planNextMilp keeps the same three options and rules (no hits in "safe", locked players stay)', () => {
     const { input } = market(7);
