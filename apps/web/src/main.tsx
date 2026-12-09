@@ -6,7 +6,6 @@ import { api, getToken } from './api';
 import { navigate, useRoute } from './router';
 import { Onboarding } from './screens/Onboarding';
 import { Home } from './screens/Home';
-import { Plan } from './screens/Plan';
 import { More } from './screens/More';
 import { Skeleton } from './ui';
 import type { FunctionComponent } from 'preact';
@@ -20,6 +19,7 @@ const LOADERS: Record<string, Loader> = {
   Settings: () => import('./screens/Settings'),
   Inbox: () => import('./screens/Inbox'),
   Status: () => import('./screens/Status'),
+  Plan: () => import('./screens/Plan'),
   Planner: () => import('./screens/Planner'),
   Model: () => import('./screens/Model'),
   Live: () => import('./screens/Live'),
@@ -184,7 +184,7 @@ function App() {
   else if (path === '/settings') screen = <Lazy name="Settings" />;
   else if (path === '/inbox') screen = <Lazy name="Inbox" key={tick} props={{ focus: Number(new URLSearchParams(search).get('id')) || null, onRead: setUnread }} />;
   else if (path === '/status') screen = <Lazy name="Status" />;
-  else if (path === '/plan') screen = <Plan />;
+  else if (path === '/plan') screen = <Lazy name="Plan" />;
   else if (path === '/planner') screen = <Lazy name="Planner" />;
   else if (path === '/model') screen = <Lazy name="Model" />;
   else if (path === '/live') screen = <Lazy name="Live" />;

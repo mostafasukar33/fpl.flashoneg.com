@@ -47,6 +47,12 @@ export interface RangeParams {
   coverage?: number;
 }
 
+/** معايرة المستوى (المرحلة 8، D35): التوقع × mult + perApp × احتمال يلعب. mult > 0 فالترتيب مبيتغيرش بالضرب */
+export interface CalibParams {
+  mult: number;
+  perApp: number;
+}
+
 export interface ModelParams {
   version: string;
   trainedAt: string | null;
@@ -59,6 +65,7 @@ export interface ModelParams {
   pens: PenParams | null;
   market: MarketParams | null;
   range: RangeParams | null;
+  calib?: CalibParams | null;
   /** اللي دخل من التدريب، واللي دخل بقرار صريح من صاحب المشروع */
   adopted?: string[];
   forcedByOwner?: string[];

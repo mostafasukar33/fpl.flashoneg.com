@@ -64,6 +64,8 @@ export interface HistorySeason extends ModelDataset {
   ownByGw: Record<number, Record<number, number>>;
   /** ترتيب البلنتيات والكورنرات والفري كيكس (آخر الموسم) */
   setPieces: Record<number, { pen: number | null; corner: number | null; dfk: number | null }>;
+  /** سعر كل لاعب في كل جولة (now_cost بالعشرات)، لمحاكي الموسم (المرحلة 8) */
+  priceByGw: Record<number, Record<number, number>>;
   /** هل فيه xG/xA في الموسم ده */
   hasXg: boolean;
   /** هل قاعدة الـ DC كانت شغالة (من 2025/26) */
@@ -109,6 +111,7 @@ export function buildSeason(season: string, f: SeasonFiles): HistorySeason {
   const acc = new Map<string, PlayerGw>();
   const teamByGw: Record<number, Record<number, number>> = {};
   const ownByGw: Record<number, Record<number, number>> = {};
+  const priceByGw: Record<number, Record<number, number>> = {};
   const xgByTeamFixture = new Map<string, number>();
   for (const r of lines) {
     const id = n(r.element);
@@ -120,6 +123,7 @@ export function buildSeason(season: string, f: SeasonFiles): HistorySeason {
     const team = b(r.was_home) ? fx.home : fx.away;
     (teamByGw[gw] ??= {})[id] = team;
     (ownByGw[gw] ??= {})[id] = n(r.selected);
+    if (r.value) (priceByGw[gw] ??= {})[id] = n(r.value);
     const min = n(r.minutes);
     const pos = POSITION_BY_TYPE[type]!;
     const thr = DEFAULT_DC_THRESHOLDS[pos];
@@ -181,6 +185,7 @@ export function buildSeason(season: string, f: SeasonFiles): HistorySeason {
     prior,
     teamByGw,
     ownByGw,
+    priceByGw,
     setPieces,
     teamNames: Object.fromEntries(teamsCsv.map((t) => [n(t.id), t.name ?? ''])),
     hasXg,

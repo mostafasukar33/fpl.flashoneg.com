@@ -1,6 +1,6 @@
 import type {
   FdrRow, FixtureChange, StatRow,
-  BacktestResult, CaptainPick, ChipAdvice, Fixture, Lineup, Metrics, Move, PlanOption, PlanPlayer, PlanSettings, PlanSummary, PlayerRow,
+  BacktestResult, CaptainPick, SeasonChipPlan, ChipAdvice, Fixture, Lineup, Metrics, Move, PlanOption, PlanPlayer, PlanSettings, PlanSummary, PlayerRow,
   ScoringConfig, TeamMatch, TeamSummary,
 } from '@fpl/core';
 
@@ -68,6 +68,10 @@ export interface PlanResult {
   solver?: { kind: 'milp' | 'beam'; ms: number; improved: string[] };
   /** المدى الصادق للجولة الجاية لكل لاعب في التشكيلة والداخلين (المرحلة 7) */
   ranges?: Record<number, [number, number]>;
+  /** خطة الشيبس للموسم كله (المرحلة 8) */
+  season?: SeasonChipPlan | null;
+  /** قيمة كل شيبة في كل جولة (للرسم) */
+  seasonValues?: Record<string, { gw: number; gain: number; exact: boolean }[]> | null;
   ms: number;
 }
 

@@ -164,6 +164,11 @@ describe('deadline reminders (1 & 2) on the real team', () => {
   it('team issues mention chips that expire at GW19', () => {
     const issues = teamIssues(team, players, 15);
     expect(issues.some((i) => i.kind === 'chip_expiring' && i.text.includes('19'))).toBe(true);
+    // المرحلة 8: قبلها بجولة "متوسط"، وفي آخر جولة "آخر فرصة" بأعلى أهمية
+    expect(teamIssues(team, players, 18).filter((i) => i.kind === 'chip_expiring').every((i) => i.level === 'medium')).toBe(true);
+    const last = teamIssues(team, players, 19).filter((i) => i.kind === 'chip_expiring');
+    expect(last.length).toBeGreaterThan(0);
+    expect(last.every((i) => i.level === 'high' && i.text.startsWith('آخر فرصة'))).toBe(true);
   });
 });
 
@@ -204,9 +209,15 @@ describe('plan in notifications (5, and 1/2 with the plan)', () => {
     const { alert } = buildDeadlineAlert('deadline24', 15, '2026-12-12T13:30:00Z', team, players, undefined, plan);
     expect(alert.body).toContain('🔁 Gabriel مكان Calafiori · +6.4 على 6 جولات');
     expect(alert.body).toContain('🧢 الكابتن: Haaland (5.5)، والنايب De Cuyper');
-    expect(alert.body).toContain('🎟️ التريبل كابتن الجولة دي (+7.1)');
+    expect(alert.body).toContain('🎟️ العب التريبل كابتن الجولة دي (+7.1)');
     expect(alert.detail).toContain('المتوقع الجولة دي: 55.2 نقطة');
     expect(alert.bypassQuiet).toBe(true);
+  });
+  it('المرحلة 8: خطة الشيبس من الموبايل: الشيبة اللي في الخطة حتى لو مكسبها صغير، ولو مش الجولة دي: الجاية', () => {
+    const planned: PlanSummary = { ...plan, chipsPlanned: true, chips: [{ chip: 'freehit', gw: 15, gain: 3.2, stopEvent: 19 }, { chip: '3xc', gw: 18, gain: 8, stopEvent: 19 }] };
+    expect(buildDeadlineAlert('deadline24', 15, '2026-12-12T13:30:00Z', team, players, undefined, planned).alert.body).toContain('🎟️ العب الفري هيت الجولة دي (+3.2)');
+    const later: PlanSummary = { ...planned, chips: planned.chips.slice(1) };
+    expect(buildDeadlineAlert('deadline24', 15, '2026-12-12T13:30:00Z', team, players, undefined, later).alert.body).toContain('🎟️ الشيبة الجاية في الخطة: التريبل كابتن في الجولة 18');
   });
   it('a plan for another gameweek is ignored; rolling says so', () => {
     const { alert } = buildDeadlineAlert('deadline24', 16, '2026-12-19T11:00:00Z', team, players, undefined, plan);

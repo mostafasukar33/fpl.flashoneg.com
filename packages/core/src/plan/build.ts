@@ -65,6 +65,8 @@ export interface PlanSummary {
   nextPoints: number;
   options: { kind: 'roll' | 'safe' | 'bold'; moves: { out: number; in: number }[]; gain: number; hits: number }[];
   chips: { chip: string; gw: number | null; gain: number; stopEvent: number }[];
+  /** الشيبس جاية من خطة الموسم (المرحلة 8): الجولة دي مختارة من المساعد، مش أحسن جولة في الأفق وبس */
+  chipsPlanned?: boolean;
   /** من فين اتحسبت: السيرفر ولا الموبايل (لو الموبايل بعت خطته) */
   source: 'server' | 'device';
   at: string;

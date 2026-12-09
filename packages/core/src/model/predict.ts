@@ -339,6 +339,8 @@ export interface Projection {
   next: FixturePrediction[];
   rates: Rates;
   avail: number[];
+  /** تفاصيل كل جولة في الأفق (لو keepFixtures)، للـ Monte Carlo بتاع التريبل كابتن (المرحلة 8) */
+  byGw?: FixturePrediction[][];
 }
 
 export interface ProjectInput {
@@ -358,6 +360,8 @@ export interface ProjectInput {
   penOrder?: Record<number, number | null>;
   /** الأهداف المتوقعة من أسعار المراهنات لكل ماتش (D31) */
   market?: Record<number, [number, number]>;
+  /** احتفظ بتفاصيل الماتشات لكل جولة في الأفق (مش الجاية بس) */
+  keepFixtures?: boolean;
 }
 
 export function project(i: ProjectInput): Projection[] {
@@ -380,16 +384,19 @@ export function project(i: ProjectInput): Projection[] {
   });
   const bp = (i.params ?? PARAMS).bonus;
   const pen = (i.params ?? PARAMS).pens;
+  const cal = (i.params ?? PARAMS).calib;
   return i.players.map((p) => {
     const pos = posOf.get(p.id)!;
     const rates = playerRates(i.features.players[p.id], priors[pos], i.params);
     const avail = i.ignoreAvailability ? deadlines.map(() => 1) : availability(p, deadlines, now);
     let next: FixturePrediction[] = [];
+    const byGw: FixturePrediction[][] | undefined = i.keepFixtures ? [] : undefined;
     const xp = i.gws.map((_g, k) => {
       const a = avail[k]!;
       const ctxs = ctxByGwTeam[k]!.get(p.team) ?? [];
       if (a <= 0) {
         if (k === 0) next = ctxs.map((c) => predictWithContext(rates, pos, c, pts, 0, bp));
+        byGw?.push([]);
         return 0;
       }
       let sum = 0;
@@ -403,10 +410,13 @@ export function project(i: ProjectInput): Projection[] {
           x.xp += extra * pts.goal[pos];
         }
       }
+      // معايرة المستوى (D35): الموديل بيقلل حوالي 0.3 نقطة في المتوسط
+      if (cal) for (const x of preds) x.xp = x.xp * cal.mult + cal.perApp * x.pPlay;
       for (const x of preds) sum += x.xp;
       if (k === 0) next = preds;
+      byGw?.push(preds);
       return sum;
     });
-    return { id: p.id, team: p.team, pos, xp, next, rates, avail };
+    return byGw ? { id: p.id, team: p.team, pos, xp, next, rates, avail, byGw } : { id: p.id, team: p.team, pos, xp, next, rates, avail };
   });
 }

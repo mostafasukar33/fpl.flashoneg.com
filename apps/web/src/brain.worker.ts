@@ -21,7 +21,13 @@ import {
   type Plan,
   project,
   scoringPts,
+  seasonChipPlan,
+  chipValues,
+  fixtureCounts,
+  slimFixture,
   simulate,
+  chipWindows,
+  type SeasonChipPlan,
   summarizePlan,
   toPlanPlayers,
   unpackFeatures,
@@ -59,9 +65,10 @@ async function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): Promise<Pl
   const features = unpackFeatures(m.features);
   const strength = fitTeamStrength(m.matches, m.teamIds, { forGw: m.gws[0]!.id, prior: m.prior, iterations: 20 });
   const slim = expandPlayers(m.players);
-  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring, penOrder: m.penOrder ?? penOrderFromStats(m.stats), market: m.market });
+  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring, penOrder: m.penOrder ?? penOrderFromStats(m.stats), market: m.market, keepFixtures: true });
   const projById = new Map<number, Projection>(proj.map((p) => [p.id, p]));
   const players = toPlanPlayers(proj, slim);
+  const allFixtures = loadFixtures();
   const pm = new Map(players.map((p) => [p.id, p]));
   const gws = m.gws.map((g) => g.id);
   const input = planInput(req.team, players, gws, req.prefs, 'device');
@@ -111,6 +118,38 @@ async function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): Promise<Pl
     const summary = summarizePlan({ ...plan, recommended: o.kind, lineup, squadAfter: squad }, players, chips, 'device');
     return { ...o, lineup, captains, squadAfter: squad, bank, summary, chips };
   });
+
+  // خطة الشيبس للموسم كله (المرحلة 8): على فريقك الحالي، بالـ MILP للفري هيت والوايلد كارد، والـ Monte Carlo للتريبل كابتن
+  let season: SeasonChipPlan | null = null;
+  let seasonValues: PlanResult['seasonValues'] = null;
+  try {
+    const fx = await allFixtures;
+    const windows = chipWindows(req.team, gws[0]!);
+    if (fx && windows.length) {
+      const haulCache = new Map<string, { p15: number; range: [number, number] } | null>();
+      const haulOf = (id: number, g: number) => {
+        const key = `${id}:${g}`;
+        if (!haulCache.has(key)) {
+          const pr = projById.get(id);
+          const preds = pr?.byGw?.[g];
+          haulCache.set(key, pr && preds && preds.length ? (() => { const s = simulate(preds, pr.pos, pts, 2000, id + g * 7919, 15); return { p15: s.pHaul, range: [s.lo, s.hi] as [number, number] }; })() : null);
+        }
+        return haulCache.get(key)!;
+      };
+      const si = { plan: input, chips: windows, fixtureCount: fixtureCounts(fx), haulOf, solver: highs };
+      const vals = chipValues(si);
+      season = seasonChipPlan(si, vals);
+      seasonValues = Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, v.map((x) => ({ gw: x.gw, gain: Math.round(x.gain * 10) / 10, exact: x.exact }))]));
+      // التذكير بيقول الشيبة اللي في الخطة (السيرفر بياخد ملخص خطة الموبايل)
+      for (const o of options)
+        if (o.kind === plan.recommended) {
+          o.summary.chips = season.items.map((it) => ({ chip: it.chip, gw: it.open ? null : it.gw, gain: Math.round(it.gain * 10) / 10, stopEvent: it.stopEvent }));
+          o.summary.chipsPlanned = true;
+        }
+    }
+  } catch {
+    // من غير خطة الشيبس: الشاشة بتعرض كارت الشيبس القديم
+  }
   return {
     gws,
     players: input.players,
@@ -122,8 +161,23 @@ async function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): Promise<Pl
     upTo: features.gw,
     solver,
     ranges: Object.fromEntries(ranges),
+    season,
+    seasonValues,
     ms: Math.round(performance.now() - t0),
   };
+}
+
+/** كل ماتشات الموسم (للدبل والبلانك لحد الجولة 38)، من الـ proxy بتاعنا وبكاش */
+let fixturesP: Promise<ReturnType<typeof slimFixture>[] | null> | null = null;
+function loadFixtures() {
+  fixturesP ??= fetch('/api/fpl/fixtures/')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((rows: Record<string, unknown>[] | null) => (rows ? rows.map(slimFixture) : null))
+    .catch(() => {
+      fixturesP = null;
+      return null;
+    });
+  return fixturesP;
 }
 
 function runAnalysis(m: ModelInputsView): AnalysisResult {

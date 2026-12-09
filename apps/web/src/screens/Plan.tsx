@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { money, rangeLabel, type ChipAdvice, type PlanPlayer } from '@fpl/core';
+import { bestLineup, CHIP_AR, leagueCaptain, leagueInsight, leagueStance, money, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
+import { api, cachedGet } from '../api';
 import { sendPlan, usePlan } from '../brain';
 import type { OptionView } from '../brainTypes';
 import { navigate } from '../router';
 import { Btn, cairo, Card, ErrorBox, Name, Note, Range, Skeleton, Updated } from '../ui';
 
 const KIND_AR = { safe: 'آمن', bold: 'جريء', roll: 'خزّن' } as const;
-const CHIP_AR: Record<string, string> = { freehit: 'الفري هيت', '3xc': 'التريبل كابتن' };
 const x1 = (n: number) => n.toFixed(1);
 const pct = (n: number | null) => (n === null ? '-' : `${Math.round(n * 100)}%`);
 
@@ -75,8 +75,18 @@ export function Plan() {
   const next = st.team?.next;
   const cap = opt.lineup.captain;
   const vice = opt.lineup.vice;
-  const chipNow = opt.chips.find((c) => c.best?.gw === gw && (c.best?.gain ?? 0) >= (c.chip === '3xc' ? 7 : 8));
-  const checklist: { k: string; text: string }[] = [
+  // خطة الموسم (المرحلة 8) هي اللي بتقرر، ولو مش موجودة: الطريقة القديمة (أحسن جولة في الأفق ومكسب كبير)
+  const seasonNow = r.season?.items.find((it) => it.gw === gw) ?? null;
+  const chipNow = r.season ? (seasonNow ? { chip: seasonNow.chip } : null) : opt.chips.find((c) => c.best?.gw === gw && (c.best?.gain ?? 0) >= (c.chip === '3xc' ? 7 : 8));
+  // الفري هيت أو الوايلد كارد الجولة دي: الـ 15 بتوعه بدل التبديلات (الفري هيت بيرجّع فريقك بعدها، فتبديلات الجولة دي هتضيع)
+  const squadChip = seasonNow && (seasonNow.chip === 'freehit' || seasonNow.chip === 'wildcard') && seasonNow.squad ? seasonNow : null;
+  const chipLineup = squadChip ? bestLineup(squadChip.squad!, 0, (id, g) => pm.get(id)?.xp[g] ?? 0, (id) => pm.get(id)?.pos ?? 'MID') : null;
+  const checklist: { k: string; text: string }[] = squadChip && chipLineup ? [
+    { k: `chip:${squadChip.chip}`, text: `فعّل ${CHIP_AR[squadChip.chip]} بالـ 15 دول: ${squadChip.squad!.map((id) => pm.get(id)?.name ?? id).join('، ')}` },
+    { k: `c:${chipLineup.captain}`, text: `الكابتن: ${pm.get(chipLineup.captain)?.name}` },
+    { k: `v:${chipLineup.vice}`, text: `النايب: ${pm.get(chipLineup.vice)?.name}` },
+    ...(squadChip.chip === 'freehit' && opt.moves.length ? [{ k: 'defer', text: 'متعملش تبديلات الخطة الجولة دي: الفري هيت بيرجّع فريقك بعد الجولة، وتبديلاتك المجانية بتفضل للجولة الجاية' }] : []),
+  ] : [
     ...opt.moves.map((m) => ({ k: `mv:${m.out}:${m.in}`, text: `بيع ${pm.get(m.out)?.name} واشتري ${pm.get(m.in)?.name}` })),
     { k: `c:${cap}`, text: `الكابتن: ${pm.get(cap)?.name}` },
     { k: `v:${vice}`, text: `النايب: ${pm.get(vice)?.name}` },
@@ -185,6 +195,8 @@ export function Plan() {
         </p>
       </Card>
 
+      <LeaguePlay opt={opt} pm={pm} gw={gw!} teamId={st.team?.team.teamId ?? 0} leagues={leaguesOf(st.team)} />
+
       <Card title={`التشكيلة (${x1(opt.nextPoints)} نقطة متوقعة)`}>
         <div class="space-y-2">
           {rows.map(([label, ids]) => (
@@ -213,7 +225,7 @@ export function Plan() {
         </p>
       </Card>
 
-      <Chips chips={opt.chips} gw={gw!} />
+      {r.season ? <SeasonChips plan={r.season} values={r.seasonValues ?? {}} gw={gw!} name={(id) => pm.get(id)?.name ?? String(id)} /> : <Chips chips={opt.chips} gw={gw!} />}
 
       <Card title="اللي هتعمله في الرسمي">
         <ul class="space-y-1">
@@ -248,6 +260,190 @@ export function Plan() {
       </Btn>
       <Updated at={st.at} offline={st.offline} />
     </main>
+  );
+}
+
+function leaguesOf(tv: { team: { leagues: { id: number; name: string; size: number | null }[] }; followed?: number[] } | null) {
+  const ls = tv?.team.leagues ?? [];
+  return ls.filter((l) => (tv?.followed?.length ? tv.followed.includes(l.id) : (l.size ?? 0) <= 100));
+}
+
+interface LeagueResp {
+  gw: number;
+  ready: boolean;
+  rivals: (Omit<Rival, 'picks'> & { picks: PickRow[] })[];
+}
+
+const MODE_AR = { lead: 'انت متقدم: المساعد بيميل للأمان', chase: 'انت بتطارد: المساعد بيميل للديفرنشال', mid: 'انت قريب من الأول: المساعد بيمشي على المتوقع' } as const;
+
+/**
+ * اللعب على الدوري (المرحلة 8، D38): ترتيبك من جدول الدوري دلوقتي، والملكية الفعلية (EO) من تشكيلات منافسينك في آخر ديدلاين.
+ * الكابتن: متقدم ← اللي معظمهم ماسكينه، بتطارد ← اللي سقفه عالي ومحدش ماسكه. ومعاه الحسبة.
+ */
+function LeaguePlay(p: { opt: OptionView; pm: Map<number, PlanPlayer>; gw: number; teamId: number; leagues: { id: number; name: string; size: number | null }[] }) {
+  const [sel, setSel] = useState<number | null>(null);
+  const id = sel ?? p.leagues[0]?.id ?? null;
+  const [data, setData] = useState<{ rows: { entry: number; total: number; rank: number }[]; league: LeagueResp | null } | null>(null);
+  useEffect(() => {
+    if (!id) return;
+    setData(null);
+    Promise.all([
+      cachedGet<{ standings: { results: { entry: number; total: number; rank: number }[] } }>(`/api/fpl/leagues-classic/${id}/standings/`).then((r) => r.data.standings.results.map((x) => ({ entry: x.entry, total: x.total, rank: x.rank }))),
+      api<LeagueResp>('GET', `/api/league?id=${id}`).catch(() => null),
+    ])
+      .then(([rows, league]) => setData({ rows, league }))
+      .catch(() => setData({ rows: [], league: null }));
+  }, [id]);
+  const calc = useMemo(() => {
+    if (!data) return null;
+    const stance = leagueStance(data.rows, p.teamId, p.gw);
+    if (!stance) return null;
+    const rivals = (data.league?.ready ? data.league.rivals : []).map((r) => ({ ...r, picks: unpackPicks(r.picks) }));
+    const me = rivals.find((r) => r.entry === p.teamId) ?? null;
+    const others = rivals.filter((r) => r.entry !== p.teamId);
+    if (!others.length) return { stance, cap: null, ins: null };
+    const ins = leagueInsight(others, me, data.league!.gw);
+    const myMult = new Map(p.opt.lineup.xi.map((x) => [x, 1]));
+    const cap = leagueCaptain(p.opt.captains.map((c) => ({ id: c.id, xp: c.xp, hi: c.range?.[1] ?? null })), ins.eo, stance.mode, myMult);
+    return { stance, cap, ins };
+  }, [data, p.opt, p.teamId, p.gw]);
+  if (!p.leagues.length) return null;
+  const nm = (x: number) => p.pm.get(x)?.name ?? `#${x}`;
+  const squad = new Set(p.opt.squadAfter);
+  return (
+    <Card title="اللعب على الدوري">
+      {p.leagues.length > 1 && (
+        <div class="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+          {p.leagues.map((l) => (
+            <button key={l.id} onClick={() => setSel(l.id)} class={`min-h-11 shrink-0 rounded-xl border px-3 text-sm ${l.id === id ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-card'}`}>
+              <Name>{l.name}</Name>
+            </button>
+          ))}
+        </div>
+      )}
+      {!data && <Skeleton h="h-24" />}
+      {data && !calc && <p class="text-sm text-mute">مش لاقي ترتيبك في الدوري ده.</p>}
+      {calc && (
+        <div class="space-y-2">
+          <p class="font-semibold">{MODE_AR[calc.stance.mode]}</p>
+          <p class="text-sm text-mute">
+            ترتيبك {calc.stance.rank} من {p.leagues.find((l) => l.id === id)?.size ?? calc.stance.members}
+            {calc.stance.ahead !== null ? ` · متقدم على التاني بـ ${calc.stance.ahead} نقطة` : ` · متأخر عن الأول بـ ${calc.stance.behind} نقطة`} · فاضل {calc.stance.gwsLeft} جولة
+          </p>
+          {!calc.cap && <Note>تشكيلات منافسينك بتتحمل بعد الديدلاين بحوالي 45 دقيقة. الحسبة هتظهر بعدها.</Note>}
+          {calc.cap && (
+            <>
+              <div class="rounded-xl bg-card2 p-3 text-sm">
+                <p>
+                  الكابتن للدوري: <span class="font-semibold">{nm(calc.cap.pick.id)}</span>{' '}
+                  {calc.cap.pick.label === 'protect' ? '🛡️ ده بيحميك' : calc.cap.pick.label === 'close' ? '🚀 ده بيقرّبك' : ''}
+                </p>
+                <p class="mt-1 text-mute">
+                  منافسينك ماسكينه بـ EO {x1(calc.cap.pick.eo)}. لو جاب {calc.cap.pick.hi} وانت كابتنه، بتكسب على متوسطهم {x1(calc.cap.pick.swingIfCaptain)} نقطة.
+                </p>
+                {calc.cap.pick.id === calc.cap.best.id && calc.stance.mode === 'chase' && (
+                  <p class="mt-1 text-mute">مفيش ديفرنشال قريب منه في المتوقع (لحد 0.8 نقطة) وفي السقف، فالأعلى في المتوقع هو الأحسن حتى وانت بتطارد.</p>
+                )}
+                {calc.cap.pick.id === calc.cap.best.id && calc.stance.mode === 'lead' && calc.cap.pick.label !== 'protect' && (
+                  <p class="mt-1 text-mute">مفيش كابتن منافسينك ماسكينه أكتر وقريب منه في المتوقع (لحد 0.6 نقطة).</p>
+                )}
+                {calc.cap.pick.id !== calc.cap.best.id && (
+                  <p class="mt-1 text-mute">
+                    بدل {nm(calc.cap.best.id)} (الأعلى في المتوقع): بتتنازل عن {x1(calc.cap.cost)} نقطة متوقعة.
+                    {calc.cap.best.swingIfNot < 0 ? ` ولو ${nm(calc.cap.best.id)} جاب ${calc.cap.best.hi}، بتخسر ${x1(-calc.cap.best.swingIfNot)} على متوسطهم.` : ''}
+                  </p>
+                )}
+              </div>
+              {p.opt.moves.length > 0 && (
+                <ul class="text-sm">
+                  {p.opt.moves.map((m) => {
+                    const t = transferLeagueLabel(m.in, calc.ins!.eo);
+                    return (
+                      <li key={m.in}>
+                        {nm(m.in)}: {t.label === 'protect' ? '🛡️ بيحميك' : t.label === 'close' ? '🚀 بيقرّبك' : 'عادي'} <span class="text-mute">(EO عندهم {x1(t.eo)})</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {calc.ins!.threats.filter((x) => !squad.has(x.id)).length > 0 && (
+                <p class="text-sm text-mute">
+                  ⚠️ عندهم ومش عندك: {calc.ins!.threats.filter((x) => !squad.has(x.id)).slice(0, 3).map((x) => `${nm(x.id)} (${x1(x.eo)})`).join('، ')}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      <p class="mt-2 text-xs text-mute">EO = متوسط مضاعف اللاعب عند منافسينك (الكابتن 2). لو جاب نقط: انت بتكسب (مضاعفك − EO) × نقطه.</p>
+    </Card>
+  );
+}
+
+/** خطة الشيبس للموسم كله (المرحلة 8): كل شيبة في أنهي جولة، وبكام، وقدام أحسن جولة تانية */
+function SeasonChips(p: { plan: SeasonChipPlan; values: Record<string, { gw: number; gain: number; exact: boolean }[]>; gw: number; name: (id: number) => string }) {
+  const [open, setOpen] = useState<string | null>(null);
+  if (!p.plan.items.length) return null;
+  const firstHalf = p.plan.items.filter((it) => it.stopEvent < 20);
+  const lastStop = firstHalf.length ? Math.min(...firstHalf.map((it) => it.stopEvent)) : null;
+  return (
+    <Card title="خطة الشيبس للموسم">
+      <ul class="space-y-3">
+        {p.plan.items.map((it) => {
+          const key = `${it.chip}:${it.stopEvent}`;
+          const vals = p.values[it.chip]?.filter((v) => v.gw <= it.stopEvent && v.gw >= it.startEvent) ?? [];
+          const max = Math.max(1, ...vals.map((v) => v.gain));
+          const diff = it.alt ? it.gain - it.alt.gain : null;
+          return (
+            <li key={key}>
+              <button class="flex w-full min-h-11 items-center justify-between text-start" onClick={() => setOpen(open === key ? null : key)} aria-expanded={open === key}>
+                <span>
+                  <span class="font-semibold">{CHIP_AR[it.chip]}</span>
+                  <span class="ms-2 text-sm text-mute">{it.stopEvent < 20 ? 'النص الأول' : 'النص التاني'}</span>
+                </span>
+                <span class={`text-sm ${it.gw === p.gw ? 'font-bold text-brand' : ''}`}>
+                  {it.open ? 'لسه بدري' : it.gw === p.gw ? 'الجولة دي' : `الجولة ${it.gw}`}
+                  {!it.open && ` · +${x1(it.gain)}`}
+                  {!it.exact && !it.open && <span class="ms-1 text-xs text-mute">(تقدير)</span>}
+                </span>
+              </button>
+              {it.chip === '3xc' && it.captain && !it.open && (
+                <p class="text-sm text-mute">
+                  على {p.name(it.captain.id)} ({x1(it.captain.xp)})
+                  {it.captain.p15 !== null && ` · احتمال 15 نقطة أو أكتر ${Math.round(it.captain.p15 * 100)}%`}
+                  {it.captain.range && ` · المدى ${it.captain.range[0]}–${it.captain.range[1]}`}
+                </p>
+              )}
+              {it.open && <p class="text-xs text-mute">مفيش دبل أو بلانك معروف لسه في مداها، فالجولات شبه بعض. هتتحدد لما الماتشات تتعرف.</p>}
+              {!it.open && diff !== null && it.alt && (
+                <p class="text-xs text-mute">
+                  {diff >= 0.05 ? `أحسن من الجولة ${it.alt.gw} بـ ${x1(diff)} نقطة` : `زي الجولة ${it.alt.gw} تقريبًا`}
+                </p>
+              )}
+              {open === key && (
+                <div class="mt-2">
+                  <div class="flex items-end gap-1" aria-hidden>
+                    {vals.map((v) => (
+                      <div key={v.gw} class="flex flex-1 flex-col items-center gap-1">
+                        <div class={`w-full rounded-md ${v.gw === it.gw ? 'bg-brand' : v.exact ? 'bg-line' : 'bg-line/50'}`} style={{ height: `${6 + (Math.max(0, v.gain) / max) * 40}px` }} />
+                        <span class="text-[11px] text-mute">{v.gw}</span>
+                      </div>
+                    ))}
+                  </div>
+                  {it.squad && it.gw === p.gw && <p class="mt-2 text-sm">الـ 15: {it.squad.map(p.name).join('، ')}</p>}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p class="mt-2 text-xs text-mute">الجولات الـ 6 الجاية من التوقعات نفسها، والأبعد تقدير من الدبل والبلانك. اتحسبت على فريقك الحالي.</p>
+      {lastStop !== null && lastStop - p.gw <= 4 && (
+        <Note kind="warn">
+          شيبس النص الأول بتضيع بعد ديدلاين الجولة {lastStop}: {lastStop - p.gw + 1} {lastStop - p.gw + 1 === 1 ? 'جولة' : 'جولات'} فاضلين.
+        </Note>
+      )}
+    </Card>
   );
 }
 

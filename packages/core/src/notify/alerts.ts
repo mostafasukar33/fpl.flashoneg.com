@@ -258,7 +258,14 @@ export function teamIssues(team: TeamSummary, players: Map<number, PlayerSlim>, 
   }
   for (const c of team.chipsLeft) {
     if (c.stopEvent - nextGw <= 4)
-      out.push({ kind: 'chip_expiring', level: c.stopEvent === nextGw ? 'high' : 'low', text: `${CHIP_AR[c.name] ?? c.name} لسه معاك، وآخر جولة ينفع يتلعب فيها ${c.stopEvent}` });
+      out.push({
+        kind: 'chip_expiring',
+        level: c.stopEvent === nextGw ? 'high' : c.stopEvent - nextGw === 1 ? 'medium' : 'low',
+        text:
+          c.stopEvent === nextGw
+            ? `آخر فرصة: ${CHIP_AR[c.name] ?? c.name} بيضيع بعد ديدلاين الجولة دي`
+            : `${CHIP_AR[c.name] ?? c.name} لسه معاك، وآخر جولة ينفع يتلعب فيها ${c.stopEvent}`,
+      });
   }
   const order = { high: 0, medium: 1, low: 2 } as const;
   return out.sort((a, b) => order[a.level] - order[b.level]);
@@ -309,8 +316,13 @@ export function buildDeadlineAlert(
   if (p) {
     parts.push(planLine(p));
     parts.push(`🧢 الكابتن: ${p.captain.name} (${p.captain.xp})، والنايب ${p.vice.name}${cap && cap.id !== p.captain.id ? ` · حاليًا ${cap.name}` : ''}`);
-    const chip = p.chips.find((c) => c.gw === gw && c.gain >= 6);
-    if (chip) parts.push(`🎟️ ${chip.chip === '3xc' ? 'التريبل كابتن' : 'الفري هيت'} الجولة دي (+${chip.gain})`);
+    // خطة الشيبس (المرحلة 8): الشيبة اللي الخطة حاطاها الجولة دي، ولو مفيش: الشيبة الجاية في الخطة
+    const chip = p.chips.find((c) => c.gw === gw && (p.chipsPlanned || c.gain >= 6));
+    if (chip) parts.push(`🎟️ العب ${CHIP_AR[chip.chip] ?? chip.chip} الجولة دي (+${chip.gain})`);
+    else if (p.chipsPlanned) {
+      const nx = p.chips.filter((c) => c.gw !== null && c.gw > gw).sort((a, b) => a.gw! - b.gw!)[0];
+      if (nx) parts.push(`🎟️ الشيبة الجاية في الخطة: ${CHIP_AR[nx.chip] ?? nx.chip} في الجولة ${nx.gw}`);
+    }
   } else parts.push(`🧢 الكابتن: ${cap ? cap.name : 'اختاره'}، اتأكد منه`);
 
   const detail = [
