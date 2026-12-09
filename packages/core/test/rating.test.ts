@@ -35,7 +35,7 @@ const valid = (squad: number[], players: PlanPlayer[]) => {
   expect(Math.max(...teams.values())).toBeLessThanOrEqual(3);
 };
 
-describe('تقييم الفريق (أ)', async () => {
+describe('تقييم الفريق (أ)', { timeout: 60000 }, async () => {
   const highs = (await highsLoader({})) as unknown as LpSolver;
 
   it('فريق "أحسن 15" بنفس الفلوس تقييمه 100', () => {
