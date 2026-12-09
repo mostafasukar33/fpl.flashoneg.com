@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { money, pitchRows, ratingBand, WEAK_LABEL, type PlanPlayer, type SwapOption, type TeamSummary } from '@fpl/core';
 import { rateSquads, sandbox, swapOpts } from './brain';
 import type { RatingResult, SandboxResult } from './brainTypes';
+import { Pitch, Spot } from './pitch';
 import { Btn, Card, Name } from './ui';
 
 const x1 = (n: number) => n.toFixed(1);
@@ -13,59 +14,10 @@ const sign = (n: number) => `${n >= 0 ? '+' : ''}${x1(n)}`;
 const BAND_TEXT = { great: 'text-brand', good: 'text-brand2', ok: 'text-warn', poor: 'text-bad' } as const;
 const diffCls = (d: number) => (d > 0.05 ? 'bg-brand/15 text-brand' : d < -0.05 ? 'bg-bad/10 text-bad' : 'bg-card2 text-mute');
 
-/** لون تيشيرت كل نادي (تقريبي، عشان الملعب يتقري بسرعة). أي نادي مش هنا: رمادي */
-const KIT: Record<string, string> = {
-  ARS: '#e2231a', AVL: '#7a1e48', BOU: '#d71920', BRE: '#e30613', BHA: '#0057b8', BUR: '#6c1d45', CHE: '#034694', CRY: '#1b458f',
-  EVE: '#003399', FUL: '#f5f5f5', IPS: '#3a64a3', LEE: '#f5f5f5', LEI: '#003090', LIV: '#c8102e', MCI: '#6cabdd', MUN: '#da291c',
-  NEW: '#241f20', NFO: '#dd0000', SOU: '#d71920', SUN: '#eb172b', TOT: '#f5f5f5', WHU: '#7a263a', WOL: '#fdb913', NOR: '#fff200',
-  SHU: '#ee2737', WAT: '#fbee23', MID: '#e11b22', COV: '#5bb6e8', HUL: '#f5a12d', SWA: '#f5f5f5', WBA: '#122f67', STK: '#e03a3e',
-};
-const light = (hex: string) => {
-  const n = parseInt(hex.slice(1), 16);
-  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 170;
-};
-
 interface TryMove {
   /** اللاعب الأصلي اللي خرج */
   out: number;
   in: number;
-}
-
-function Shirt(p: { club: string; ring: 'warn' | 'brand' | 'sel' | null }) {
-  const fill = KIT[p.club] ?? '#9aa5b1';
-  const stroke = light(fill) ? '#334155' : 'rgba(255,255,255,.55)';
-  const ring = p.ring === 'warn' ? 'ring-[3px] ring-warn' : p.ring === 'brand' ? 'ring-[3px] ring-brand' : p.ring === 'sel' ? 'ring-[3px] ring-white animate-pulse' : '';
-  return (
-    <span class={`grid h-11 w-11 place-items-center rounded-full ${ring}`}>
-      <svg viewBox="0 0 40 36" class="h-9 w-10" aria-hidden>
-        <path d="M13 2 L5 6 L1 14 L7 17 L9 14 L9 34 L31 34 L31 14 L33 17 L39 14 L35 6 L27 2 C25 6 15 6 13 2 Z" fill={fill} stroke={stroke} stroke-width="1.5" stroke-linejoin="round" />
-      </svg>
-    </span>
-  );
-}
-
-function Spot(p: {
-  pl: PlanPlayer | undefined; club: string; xp: number; captain: boolean; weak: boolean; moved: boolean; sel: boolean; onTap: () => void;
-}) {
-  if (!p.pl) return <span class="w-[19%]" />;
-  return (
-    <button
-      class="relative flex w-[19%] max-w-[76px] min-w-0 flex-col items-center"
-      aria-label={`بدّل ${p.pl.name}`}
-      onClick={p.onTap}
-    >
-      <Shirt club={p.club} ring={p.sel ? 'sel' : p.weak ? 'warn' : p.moved ? 'brand' : null} />
-      {p.captain && <span class="absolute top-0 start-[calc(50%+10px)] grid h-5 w-5 place-items-center rounded-full bg-black text-[11px] font-bold text-white">C</span>}
-      {p.weak && !p.sel && <span class="absolute top-0 end-[calc(50%+10px)] grid h-5 w-5 place-items-center rounded-full bg-warn text-[12px] font-bold text-black">!</span>}
-      {p.moved && !p.sel && <span class="absolute top-0 end-[calc(50%+10px)] grid h-5 w-5 place-items-center rounded-full bg-brand text-[12px] font-bold text-black">↑</span>}
-      <span class="mt-0.5 block w-full truncate rounded-t bg-black/75 px-0.5 text-center text-[12px] leading-[18px] text-white">
-        <bdi>{p.pl.name}</bdi>
-      </span>
-      <span class="block w-full rounded-b bg-white/90 text-center text-[11px] leading-4 text-black">
-        <bdi dir="ltr">{p.club} {x1(p.xp)}</bdi>
-      </span>
-    </button>
-  );
 }
 
 export function TryPitch(p: { res: RatingResult; team: TeamSummary; teams: Record<string, string> }) {
@@ -206,24 +158,28 @@ export function TryPitch(p: { res: RatingResult; team: TeamSummary; teams: Recor
   const layout = pitchRows(squad, lu.xi, lu.bench, posOf);
   const movedIn = new Set(moves.map((m) => m.in));
   const club = (id: number) => teams[pm.get(id)?.team ?? 0] ?? '';
-  const spot = (id: number) => (
-    <Spot
-      key={id}
-      pl={pm.get(id)}
-      club={club(id)}
-      xp={pm.get(id)?.xp[0] ?? 0}
-      captain={lu.captain === id}
-      weak={weak.has(id)}
-      moved={movedIn.has(id)}
-      sel={sel === id}
-      onTap={() => {
-        setSel(id);
-        setChoice(null);
-        setQ('');
-        setLast(null);
-      }}
-    />
-  );
+  const spot = (id: number) => {
+    const pl = pm.get(id);
+    if (!pl) return <span key={id} class="w-[19%]" />;
+    return (
+      <Spot
+        key={id}
+        name={pl.name}
+        club={club(id)}
+        sub={`${club(id)} ${x1(pl.xp[0] ?? 0)}`}
+        captain={lu.captain === id}
+        weak={weak.has(id)}
+        moved={movedIn.has(id)}
+        sel={sel === id}
+        onTap={() => {
+          setSel(id);
+          setChoice(null);
+          setQ('');
+          setLast(null);
+        }}
+      />
+    );
+  };
   const d = now - real;
   const net = view.score?.net ?? now;
 
@@ -279,25 +235,7 @@ export function TryPitch(p: { res: RatingResult; team: TeamSummary; teams: Recor
           </div>
         )}
 
-        <div
-          class="relative mt-3 overflow-hidden rounded-2xl px-1 py-3"
-          style={{ background: 'repeating-linear-gradient(180deg,#1c7a43 0 44px,#218a4c 44px 88px)' }}
-        >
-          <div class="pointer-events-none absolute inset-x-[22%] top-0 h-14 rounded-b-md border-2 border-t-0 border-white/35" />
-          <div class="pointer-events-none absolute inset-x-0 top-1/2 border-t-2 border-white/25" />
-          <div class="pointer-events-none absolute h-20 w-20 rounded-full border-2 border-white/25" style={{ left: '50%', top: '50%', transform: 'translate(-50%,-50%)' }} />
-          <div class="relative space-y-3">
-            {layout.rows.map((row, k) => (
-              <div key={k} class="flex justify-center gap-1">
-                {row.map(spot)}
-              </div>
-            ))}
-          </div>
-        </div>
-        <div class="mt-2 rounded-2xl bg-card2 px-1 pb-2 pt-1">
-          <div class="mb-1 text-center text-xs text-mute">البنش</div>
-          <div class="flex justify-center gap-1">{layout.bench.map(spot)}</div>
-        </div>
+        <Pitch rows={layout.rows.map((row) => row.map(spot))} bench={layout.bench.map(spot)} />
         <p class="mt-2 text-xs text-mute">
           الخطة {layout.formation} · الرقم تحت الاسم = متوقعه في الجولة {res.gws[0]} · C = الكابتن · <span class="text-warn">!</span> = نقطة ضعف · <span class="text-brand">↑</span> = دخل في التجربة
         </p>
