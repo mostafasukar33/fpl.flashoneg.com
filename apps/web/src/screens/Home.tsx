@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { CHIP_AR, money, planLine, reviewLine, type PlanReview, POS_AR, STATUS_AR, translateNews, type LedgerSummary, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
 import { ApiError, cachedGet, peekCache, setToken, type Cached } from '../api';
+import { lastRatingSummary, useRating, type RatingSummary } from '../brain';
+import { ratingBand, WEAK_LABEL } from '@fpl/core';
 import { navigate } from '../router';
 import type { TeamView } from '../types';
 import { cairo, Card, ErrorBox, fmt, Name, Skeleton, Updated } from '../ui';
@@ -26,6 +28,51 @@ function PlanCard() {
       <p class="mt-1 text-xs text-mute">
         المتوقع الجولة دي {p.nextPoints} نقطة{p.source === 'device' ? ' · الخطة اللي اخترتها' : ''}
       </p>
+    </Card>
+  );
+}
+
+/** بيحسب التقييم في الخلفية (الـ worker) لو آخر حساب أقدم من بيانات فريقك، ويحدّث الكارت */
+function RatingRefresh(p: { onDone: () => void }) {
+  const st = useRating(null);
+  useEffect(() => {
+    if (st.result) p.onDone();
+  }, [st.result]);
+  return null;
+}
+
+const BAND_TEXT = { great: 'text-brand', good: 'text-brand2', ok: 'text-warn', poor: 'text-bad' } as const;
+
+/** كارت التقييم: الرقم، وأكبر نقطة ضعف، ولينك للشاشة */
+function RatingCard(p: { builtAt: string }) {
+  const [s, setS] = useState<RatingSummary | null>(() => lastRatingSummary());
+  const stale = !s || s.at < Date.parse(p.builtAt);
+  const [go, setGo] = useState(false);
+  useEffect(() => {
+    if (!stale) return;
+    // بعد ما الرئيسية تفتح بشوية، عشان متتقلش
+    const t = setTimeout(() => setGo(true), 2500);
+    return () => clearTimeout(t);
+  }, [stale]);
+  return (
+    <Card title="تقييم الفريق" action={<button class="min-h-11 px-1 text-sm text-brand" onClick={() => navigate('/rating')}>التفاصيل ←</button>}>
+      {go && stale && <RatingRefresh onDone={() => setS(lastRatingSummary())} />}
+      {s ? (
+        <div class="flex items-center gap-3">
+          <div class={`text-3xl font-bold ${BAND_TEXT[ratingBand(s.score)]}`}>{s.score}<span class="text-sm text-mute">/100</span></div>
+          <div class="min-w-0 flex-1 text-sm">
+            {s.typicalDiff !== null && <p>{s.typicalDiff >= 0 ? `أحسن من الفريق المتوسط بـ ${s.typicalDiff}` : `أقل من الفريق المتوسط بـ ${-s.typicalDiff}`} نقطة</p>}
+            {s.weak && (
+              <p class="truncate text-mute">
+                أكبر نقطة ضعف: <Name>{s.weak.name}</Name> ({WEAK_LABEL[s.weak.reason as keyof typeof WEAK_LABEL] ?? ''})
+              </p>
+            )}
+            {!s.exact && <p class="text-xs text-warn">تقريبي</p>}
+          </div>
+        </div>
+      ) : (
+        <p class="text-sm text-mute">بنحسب تقييم فريقك على موبايلك…</p>
+      )}
     </Card>
   );
 }
@@ -259,6 +306,7 @@ export function Home() {
 
       {v.review && <ReviewCard r={v.review} />}
       <PlanCard />
+      <RatingCard builtAt={t.builtAt} />
       <LedgerCard />
 
       <Card title="تنبيهات فريقي" id="alerts">

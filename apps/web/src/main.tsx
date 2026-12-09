@@ -31,6 +31,7 @@ const LOADERS: Record<string, Loader> = {
   Prices: () => import('./screens/Prices'),
   Season: () => import('./screens/Season'),
   Ledger: () => import('./screens/Ledger'),
+  Rating: () => import('./screens/Rating'),
   Install: () => import('./screens/Install'),
 };
 const cache = new Map<string, FunctionComponent<any>>();
@@ -69,7 +70,7 @@ const TABS = [
   { path: '/more', label: 'المزيد', icon: 'M5 12h.01M12 12h.01M19 12h.01' },
 ];
 /** الشاشات اللي جوه "المزيد": التاب بتاعها يفضل منوّر */
-const MORE = ['/more', '/inbox', '/planner', '/model', '/settings', '/status', '/fdr', '/players', '/player', '/compare', '/prices', '/season', '/install', '/ledger'];
+const MORE = ['/more', '/inbox', '/planner', '/model', '/settings', '/status', '/fdr', '/players', '/player', '/compare', '/prices', '/season', '/install', '/ledger', '/rating'];
 
 function TabBar(p: { path: string; unread: number }) {
   return (
@@ -197,6 +198,7 @@ function App() {
   else if (path === '/prices') screen = <Lazy name="Prices" />;
   else if (path === '/season') screen = <Lazy name="Season" />;
   else if (path === '/ledger') screen = <Lazy name="Ledger" />;
+  else if (path === '/rating') screen = <Lazy key={search} name="Rating" />;
   else screen = <Home key={tick} />;
 
   const showTabs = authed && path !== '/onboarding';

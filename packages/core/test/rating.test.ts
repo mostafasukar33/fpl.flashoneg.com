@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import highsLoader from 'highs';
 import {
-  bestLineup, bestSquad, fixtureEase, rateTeam, ratingBand, rng, squadPoints, typicalSquad, HORIZON_WEIGHTS,
+  bestLineup, bestSquad, fixtureEase, planNext, rateTeam, ratingBand, ratingUpgrades, rng, squadPoints, typicalSquad, HORIZON_WEIGHTS,
   type FdrRow, type LpSolver, type PlanPlayer, type Position,
 } from '../src/index';
 
@@ -167,4 +167,28 @@ describe('تقييم الفريق (أ)', async () => {
     expect(ratingBand(72)).toBe('ok');
     expect(ratingBand(50)).toBe('poor');
   });
+
+  it('علّي تقييمك: من المساعد نفسه، والتقييم بعد التبديلة أعلى، ومفيش -4 في التبديلة والتبديلتين', () => {
+    const { players, gws } = market(10);
+    const pm = new Map(players.map((p) => [p.id, p]));
+    const squad = typicalSquad(players, 950).map((id) => ({ id, sell: pm.get(id)!.price }));
+    const bank = 1000 - squad.reduce((a, s) => a + s.sell, 0);
+    const r = rateTeam({ players, squad, bank, gws, solver: highs, light: true });
+    const input = { players, squad, bank, ft: 1, gws, risk: 'balanced' as const, beam: 4, candidates: 30 };
+    for (const solver of [highs, null]) {
+      const ups = ratingUpgrades(input, r, solver);
+      const one = ups.find((u) => u.kind === 'one')!;
+      expect(one.moves).toHaveLength(1);
+      expect(one.hits).toBe(0);
+      expect(one.score).toBeGreaterThan(r.score);
+      // نفس تبديلة "آمن" بتاعة المساعد بتبديلة مجانية واحدة
+      if (!solver) expect(one.moves).toEqual(planNext(input).options.find((o) => o.kind === 'safe')!.moves);
+      const two = ups.find((u) => u.kind === 'two');
+      if (two) {
+        expect(two.moves).toHaveLength(2);
+        expect(two.score).toBeGreaterThanOrEqual(one.score - 1e-9);
+      }
+      for (const u of ups.filter((u) => u.kind === 'hit')) expect(u.hits).toBeGreaterThan(0);
+    }
+  }, 60000);
 });

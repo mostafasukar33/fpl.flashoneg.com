@@ -1,7 +1,7 @@
 import type {
   FdrRow, FixtureChange, StatRow,
   BacktestResult, CaptainPick, SeasonChipPlan, ChipAdvice, Fixture, Lineup, Metrics, Move, PlanOption, PlanPlayer, PlanSettings, PlanSummary, PlayerRow,
-  ScoringConfig, TeamMatch, TeamSummary,
+  ScoringConfig, TeamMatch, TeamSummary, TeamRating,
 } from '@fpl/core';
 
 /** رد /api/model: مدخلات الموديل كاملة (الموبايل بيحسب بنفسه) */
@@ -31,7 +31,41 @@ export type BrainRequest =
   | { type: 'plan'; model: ModelInputsView; team: TeamSummary; prefs: PlanSettings }
   | { type: 'manual'; moves: Move[][] }
   | { type: 'accuracy'; token: string }
-  | { type: 'analysis'; model: ModelInputsView };
+  | { type: 'analysis'; model: ModelInputsView }
+  | { type: 'rating'; model: ModelInputsView; team: RatingTeam; prefs: PlanSettings; upgrades?: TeamSummary | null; rivals?: RatingTeam[] };
+
+/** فريق نقيّمه: فريقك (بفلوس البيع الحقيقية) أو فريق تاني من تشكيلته العامة (فلوس البيع = السعر، تقريب) */
+export interface RatingTeam {
+  key: string;
+  name: string;
+  squad: { id: number; sell: number }[];
+  bank: number;
+  /** فلوس البيع مش معروفة (فريق تاني): بنستخدم السعر الحالي */
+  approxSell?: boolean;
+}
+
+/** "علّي تقييمك": تبديلة، وتبديلتين، والجريء (-4) لو عدّى هامش المساعد (D41) */
+export interface RatingUpgrade {
+  kind: 'one' | 'two' | 'hit';
+  moves: Move[];
+  hits: number;
+  /** التقييم بعد التبديلات */
+  score: number;
+  /** نقط زيادة على الأفق (بالأوزان، قبل الـ -4) */
+  gain: number;
+}
+
+export interface RatingResult {
+  gws: number[];
+  /** اللعيبة اللي ليهم ذكر في النتيجة بس */
+  players: PlanPlayer[];
+  mine: TeamRating & { key: string; name: string; approxSell?: boolean };
+  upgrades: RatingUpgrade[];
+  rivals: (TeamRating & { key: string; name: string; approxSell?: boolean })[];
+  /** الـ MILP اشتغل (التقييم بالظبط) ولا الـ greedy (تقريبي) */
+  exact: boolean;
+  ms: number;
+}
 
 /** التحليل: جدول الماتشات من موديلنا + توقع كل لاعب على الأفق */
 export interface AnalysisResult {

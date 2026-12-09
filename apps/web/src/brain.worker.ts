@@ -36,8 +36,12 @@ import {
   type PlanInput,
   type PlanPlayer,
   type Projection,
+  rateTeam,
+  ratingUpgrades,
+  fixtureEase,
+  expandStats,
 } from '@fpl/core';
-import type { AnalysisResult, BrainRequest, ModelInputsView, OptionView, PlanResult, AccuracyResult } from './brainTypes';
+import type { AnalysisResult, BrainRequest, ModelInputsView, OptionView, PlanResult, AccuracyResult, RatingResult } from './brainTypes';
 
 let last: { input: PlanInput; players: PlanPlayer[] } | null = null;
 
@@ -205,6 +209,52 @@ function runAnalysis(m: ModelInputsView): AnalysisResult {
   };
 }
 
+/**
+ * تقييم الفريق (جلسة التقييم): على الموبايل زي الخطة (D12). الـ MILP لأحسن 15 بنفس الفلوس، ولو مش جاهز: greedy و"تقريبي".
+ * التقييم بيقرا التوقعات بس، ومبيغيرش أي حاجة في الخطة.
+ */
+async function runRating(req: Extract<BrainRequest, { type: 'rating' }>): Promise<RatingResult> {
+  const t0 = performance.now();
+  const m = req.model;
+  const features = unpackFeatures(m.features);
+  const strength = fitTeamStrength(m.matches, m.teamIds, { forGw: m.gws[0]!.id, prior: m.prior, iterations: 20 });
+  const slim = expandPlayers(m.players);
+  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring, penOrder: m.penOrder ?? penOrderFromStats(m.stats), market: m.market });
+  const players = toPlanPlayers(proj, slim);
+  const gws = m.gws.map((g) => g.id);
+  const [highs, fx] = await Promise.all([loadHighs(), loadFixtures()]);
+  // ميل السعر الليلة من توقع FPL (D26): ±3 أو أكتر = غالبًا هيتغير
+  const priceTrend = new Map<number, number>();
+  for (const [id, st] of expandStats(m.stats ?? [])) if (Math.abs(st.priceLikelihood) >= 3) priceTrend.set(id, Math.sign(st.priceLikelihood));
+  const ease = fixtureEase(fdrTable(strength, m.fixtures, gws, m.teamIds), gws.length);
+  const fixtureCount = fx ? fixtureCounts(fx) : undefined;
+  // لاعب في الفريق مش في التوقعات (اتشال من اللعبة): بتوقع صفر عشان الحساب يكمل
+  const have = new Set(players.map((p) => p.id));
+  const POS = ['GKP', 'DEF', 'MID', 'FWD'] as const;
+  const extra = (sq: { id: number; sell: number }[]) =>
+    sq.filter((s) => !have.has(s.id)).map((s) => {
+      const p = slim.find((x) => x.id === s.id);
+      have.add(s.id);
+      return { id: s.id, name: p?.web_name ?? String(s.id), team: p?.team ?? 0, pos: POS[(p?.element_type ?? 3) - 1] ?? 'MID', price: s.sell, xp: gws.map(() => 0), pStart: 0, owned: 0 };
+    });
+  for (const t of [req.team, ...(req.rivals ?? [])]) players.push(...extra(t.squad));
+  const rate = (t: { squad: { id: number; sell: number }[]; bank: number }) => rateTeam({ players, squad: t.squad, bank: t.bank, gws, solver: highs, priceTrend, fixtureCount, ease });
+  const mine = { ...rate(req.team), key: req.team.key, name: req.team.name, approxSell: req.team.approxSell };
+  let upgrades: RatingResult['upgrades'] = [];
+  if (req.upgrades) {
+    const input = planInput(req.upgrades, players, gws, req.prefs, 'device');
+    upgrades = ratingUpgrades(input, mine, highs);
+  }
+  const rivals = (req.rivals ?? []).map((t) => ({ ...rate(t), key: t.key, name: t.name, approxSell: t.approxSell }));
+  const ids = new Set<number>();
+  for (const r of [mine, ...rivals]) {
+    for (const id of [...r.bestSquad, ...(r.typical?.squad ?? []), ...r.weak.flatMap((w) => [w.id, w.better ?? 0]), ...(r.bench?.best ?? []), ...r.lines.flatMap((l) => l.best)]) ids.add(id);
+  }
+  for (const t of [req.team, ...(req.rivals ?? [])]) for (const s of t.squad) ids.add(s.id);
+  for (const u of upgrades) for (const mv of u.moves) ids.add(mv.in);
+  return { gws, players: players.filter((p) => ids.has(p.id)), mine, upgrades, rivals, exact: mine.exact, ms: Math.round(performance.now() - t0) };
+}
+
 function runManual(moves: Move[][]) {
   if (!last) return { valid: false, error: 'الخطة لسه متحسبتش', perGw: [], total: 0, baseline: 0 };
   return evaluateManual(last.input, moves);
@@ -240,6 +290,7 @@ self.onmessage = async (e: MessageEvent<BrainRequest & { id: number }>) => {
     if (e.data.type === 'plan') result = await runPlan(e.data);
     else if (e.data.type === 'manual') result = runManual(e.data.moves);
     else if (e.data.type === 'analysis') result = runAnalysis(e.data.model);
+    else if (e.data.type === 'rating') result = await runRating(e.data);
     else result = await runAccuracy(e.data.token);
     (self as unknown as Worker).postMessage({ id, ok: true, result });
   } catch (err) {

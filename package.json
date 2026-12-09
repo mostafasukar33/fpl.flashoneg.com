@@ -17,7 +17,8 @@
     "season-sim": "NODE_USE_ENV_PROXY=1 vite-node scripts/season-sim.ts --",
     "real-check": "NODE_USE_ENV_PROXY=1 vite-node scripts/real-check.ts --",
     "phase9-exp": "NODE_USE_ENV_PROXY=1 vite-node scripts/phase9-exp.ts --",
-    "phase10-exp": "NODE_USE_ENV_PROXY=1 vite-node scripts/phase10-exp.ts --"
+    "phase10-exp": "NODE_USE_ENV_PROXY=1 vite-node scripts/phase10-exp.ts --",
+    "rating-check": "NODE_USE_ENV_PROXY=1 vite-node scripts/rating-check.ts --"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260702.1",

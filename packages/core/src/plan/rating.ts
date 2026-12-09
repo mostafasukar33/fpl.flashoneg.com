@@ -10,9 +10,9 @@
  * الحسبة دي مبتغيرش أي حاجة في المساعد ولا الخطة: بتقرا التوقعات وبس.
  */
 import type { Position } from '../scoring/points';
-import { bestLineup, HORIZON_WEIGHTS, type PlanPlayer } from './solver';
+import { bestLineup, HORIZON_WEIGHTS, planNext, type Move, type PlanInput, type PlanPlayer } from './solver';
 import { bestSquad } from './chips';
-import type { LpSolver } from './milp';
+import { planNextMilp, type LpSolver } from './milp';
 import { fdrScore, type FdrRow } from '../analysis/analysis';
 
 /**
@@ -378,3 +378,48 @@ export const WEAK_LABEL: Record<WeakReason, string> = {
   falling: 'سعره هينزل',
   better: 'فيه أحسن منه بفلوسه',
 };
+
+export interface RatingUpgrade {
+  kind: 'one' | 'two' | 'hit';
+  moves: Move[];
+  hits: number;
+  /** التقييم بعد التبديلات (قدام نفس "الأحسن"، لأن الفلوس كلها مبتتغيرش بالتبديل) */
+  score: number;
+  /** نقط زيادة على الأفق بالأوزان (قبل الـ -4) */
+  gain: number;
+}
+
+/**
+ * "علّي تقييمك" (د): من غير أي حسبة جديدة، بالمساعد نفسه (planNextMilp لو فيه solver، وإلا planNext):
+ *  - تبديلة واحدة: اختيار "آمن" لو عندك تبديلة مجانية واحدة.
+ *  - تبديلتين: اختيار "آمن" لو عندك اتنين.
+ *  - "-4؟": اختيار "جريء" بتبديلاتك المجانية الحقيقية، لو فيه -4 وعدّى هامش المساعد (D41).
+ */
+export function ratingUpgrades(i: PlanInput, rating: Pick<TeamRating, 'bestPts' | 'teamPts' | 'method'>, solver?: LpSolver | null): RatingUpgrade[] {
+  const weights = RATING_WEIGHTS[rating.method].slice(0, i.gws.length);
+  const pm = new Map(i.players.map((p) => [p.id, p]));
+  const xpOf = (id: number, g: number) => pm.get(id)?.xp[g] ?? 0;
+  const posOf = (id: number) => pm.get(id)?.pos ?? 'MID';
+  const run = (ft: number) => {
+    const inp = { ...i, ft };
+    try {
+      return solver ? planNextMilp(inp, solver, 40, 8) : planNext(inp);
+    } catch {
+      return planNext(inp);
+    }
+  };
+  const after = (moves: Move[]) => moves.reduce((sq, m) => sq.map((x) => (x === m.out ? m.in : x)), i.squad.map((s) => s.id));
+  const make = (kind: RatingUpgrade['kind'], moves: Move[], hits: number): RatingUpgrade => {
+    const pts = squadPoints(after(moves), weights, xpOf, posOf);
+    return { kind, moves, hits, gain: pts - rating.teamPts, score: rating.bestPts > 0 ? Math.min(100, (100 * pts) / rating.bestPts) : 0 };
+  };
+  const out: RatingUpgrade[] = [];
+  const key = (m: Move[]) => m.map((x) => `${x.out}>${x.in}`).sort().join(',');
+  const one = run(1).options.find((o) => o.kind === 'safe' && o.moves.length === 1);
+  if (one) out.push(make('one', one.moves, 0));
+  const two = run(2).options.find((o) => o.kind === 'safe' && o.moves.length === 2);
+  if (two && (!one || key(two.moves) !== key(one.moves))) out.push(make('two', two.moves, 0));
+  const bold = run(i.ft).options.find((o) => o.kind === 'bold' && o.hits > 0);
+  if (bold) out.push(make('hit', bold.moves, bold.hits));
+  return out;
+}

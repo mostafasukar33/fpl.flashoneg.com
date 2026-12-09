@@ -3,6 +3,7 @@ import { APP_VERSION } from '../version';
 
 const ITEMS: { path: string; icon: string; label: string; hint: string }[] = [
   { path: '/inbox', icon: '🔔', label: 'الإشعارات', hint: 'كل اللي وصلك، حتى لو الإشعار فاتك' },
+  { path: '/rating', icon: '🏅', label: 'تقييم الفريق', hint: 'فريقك من 100 قدام أحسن فريق بنفس فلوسك، ونقط ضعفه، وقيّم أي فريق تاني' },
   { path: '/ledger', icon: '📒', label: 'سجل القرارات', hint: 'الأبلكيشن اقترح إيه وانت عملت إيه، وكل واحد جاب كام' },
   { path: '/season', icon: '📈', label: 'موسمي', hint: 'ترتيبك ونقطك جولة بجولة، والكابتن، وتقويم الشيبس' },
   { path: '/players', icon: '🔎', label: 'كل اللعيبة', hint: 'دوّر وفلتر ورتّب بتوقعنا، والديفرنشال، وقارن' },
