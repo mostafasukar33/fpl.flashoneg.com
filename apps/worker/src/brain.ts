@@ -86,7 +86,7 @@ const HOUR = 60 * MIN;
 /** أسعار المراهنات داخلة في الموديل؟ (من ملف الأرقام المتدرب) */
 const MARKET_ON = !!PARAMS.market && (PARAMS.market.weight > 0 || (PARAMS.market.def ?? 0) > 0);
 const ODDS_URL = 'https://www.football-data.co.uk/fixtures.csv';
-export const VERSION = 'phase7d-2026-12-09';
+export const VERSION = 'phase8a-2026-12-09';
 
 export interface ApiResult {
   status: number;
@@ -284,7 +284,7 @@ export class Brain extends DurableObject<Env> {
     await this.tick(Date.now(), true);
     // لو لسه فيه شغل مستعجل (فريق جديد ← bootstrap) نكمّل بعد ثانيتين، بحد أقصى كام لفة
     const st = this.state();
-    const due = pickJob(st, Date.now(), this.outboxDue(Date.now()), MARKET_ON);
+    const due = pickJob(st, Date.now(), this.outboxDue(Date.now()), MARKET_ON, VERSION);
     const n = (this.getMeta<number>('alarm_chain') ?? 0) + 1;
     if (due && n < 6 && (st.staleTeams.length || st.forceBootstrap || due.name === 'deliver')) {
       this.setMeta('alarm_chain', n);
@@ -643,13 +643,23 @@ export class Brain extends DurableObject<Env> {
       engine: {
         lastTick: h.lastTick,
         lastRun: st.lastRun,
-        nextWake: nextWake(st, now, this.outboxNext(), MARKET_ON),
+        nextWake: nextWake(st, now, this.outboxNext(), MARKET_ON, VERSION),
         nextDeadline: next,
         reminders: st.done,
         reportedGw: st.reportedGw,
         currentGw: st.currentGw,
         runs,
       },
+      // حالة الموديل (D34): المواصفات اتبنت بأنهي نسخة، والموديل اتحسب بأنهي نسخة، والسوق فيه كام ماتش
+      brain: (() => {
+        const fs = unpackFeatures(this.getMetaRaw('features'));
+        const mk = this.getMeta<{ at: number; map: Record<number, unknown> }>('market');
+        return {
+          featuresGw: fs.gw, featuresV: fs.v, featuresHl: fs.hl, featuresAt: st.brain.featuresAt,
+          modelAt: st.brain.modelAt, modelVer: st.brain.modelVer ?? null,
+          marketOn: MARKET_ON, marketAt: mk?.at ?? null, marketMatches: mk ? Object.keys(mk.map).length : 0,
+        };
+      })(),
       push: { lastPush: h.lastPush, subscribed: !!dev.sub, deviceLastPush: dev.last_push_at ? { at: dev.last_push_at, status: dev.last_push_status } : null },
       errors: { lastError: h.lastError, consecutiveFailures: h.consecutiveFailures },
       fpl: { okAt: h.fplOkAt, downSince: h.fplDownSince, eventStatus: this.getMeta('event_status') },
@@ -671,9 +681,9 @@ export class Brain extends DurableObject<Env> {
     if (!force && now < this.sleepUntil) return { job: null, reason: 'sleep' };
     if (this.running) return { job: null, reason: 'busy' };
     const st = this.state();
-    const job = pickJob(st, now, this.outboxDue(now), MARKET_ON);
+    const job = pickJob(st, now, this.outboxDue(now), MARKET_ON, VERSION);
     if (!job) {
-      this.sleepUntil = nextWake(st, now, this.outboxNext(), MARKET_ON);
+      this.sleepUntil = nextWake(st, now, this.outboxNext(), MARKET_ON, VERSION);
       return { job: null, reason: 'idle' };
     }
     this.sleepUntil = 0;
@@ -1133,6 +1143,13 @@ export class Brain extends DurableObject<Env> {
     const map: Record<number, [number, number]> = {};
     for (const [k, v] of Object.entries(prev?.map ?? {})) if (keep.has(Number(k))) map[Number(k)] = v;
     Object.assign(map, fresh);
+    // أسعار جديدة أو متغيرة ← الموديل يتعاد (D34)
+    const changed = Object.entries(fresh).some(([k, v]) => JSON.stringify(prev?.map?.[Number(k)]) !== JSON.stringify(v));
+    if (changed) {
+      const st2 = this.state();
+      st2.brain.marketAt = now;
+      this.setMeta('engine', st2);
+    }
     this.setMeta('market', { at: now, map });
     return `odds: ${Object.keys(fresh).length} new, ${Object.keys(map).length} total`;
   }
@@ -1151,6 +1168,7 @@ export class Brain extends DurableObject<Env> {
     this.setMeta(`ours:${result.gws[0]}`, Object.fromEntries(result.rows.map((r) => [r[0], r[6]])));
     const st = this.state();
     st.brain.modelAt = now;
+    st.brain.modelVer = VERSION;
     this.setMeta('engine', st);
     return `GW${result.gws.join(',')}: ${result.rows.length} players, features up to GW${result.upTo}`;
   }

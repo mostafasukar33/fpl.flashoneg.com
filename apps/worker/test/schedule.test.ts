@@ -141,6 +141,17 @@ describe('brain jobs (phase 2): players → history → model → plans', () => 
     s.lastRun.eventStatus = now + 16 * 60_000;
     expect(pickJob(s, now + 16 * 60_000, false)).toMatchObject({ name: 'model' });
   });
+  it('D34: نسخة جديدة اتنشرت أو أسعار جديدة وصلت ← الموديل يتعاد من غير ما يستنى بيانات', () => {
+    const s = base();
+    Object.assign(s.brain, { fixturesAt: now - 3 * 3600_000, allPlayersAt: now - 3 * 3600_000, lastFinishedGw: 14, featuresGw: 14, featuresAt: now - 3 * 3600_000, modelAt: now - 2 * 3600_000, modelVer: 'old', plansAt: { '3502303': now } });
+    expect(pickJob(s, now, false, false, 'old')).toBeNull();
+    expect(pickJob(s, now, false, false, 'new')).toMatchObject({ name: 'model', reason: 'new version' });
+    expect(nextWake(s, now, null, false, 'new')).toBe(now + 60_000);
+    s.brain.modelVer = 'new';
+    expect(pickJob(s, now, false, false, 'new')).toBeNull();
+    s.brain.marketAt = now - 60_000;
+    expect(pickJob(s, now, false, false, 'new')).toMatchObject({ name: 'model', reason: 'new inputs' });
+  });
   it('refreshes all players 25h and 3h before the deadline so the reminder has a fresh plan', () => {
     const s = base();
     const dl = s.deadlines[0]!.at;

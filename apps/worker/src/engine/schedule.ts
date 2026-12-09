@@ -72,6 +72,10 @@ export interface BrainState {
   modelAt: number;
   /** آخر خطة لكل فريق */
   plansAt: Record<string, number>;
+  /** آخر مرة أسعار مراهنات جديدة وصلت (D34: الموديل يتعاد لما تيجي) */
+  marketAt?: number;
+  /** نسخة الموديل اللي اتحسب بيها آخر مرة (D34: النشر بنسخة جديدة بيعيد الموديل) */
+  modelVer?: string;
 }
 
 export const EMPTY_BRAIN: BrainState = { featuresGw: 0, featuresAt: 0, lastFinishedGw: 0, allPlayersAt: 0, fixturesAt: 0, modelAt: 0, plansAt: {} };
@@ -183,7 +187,7 @@ function teamDue(s: EngineState, now: number): Job | null {
 }
 
 /** شغل الموديل والمساعد: كل اللعيبة ← التاريخ ← الموديل ← الخطط (كل واحد في تشغيلة لوحده) */
-export function brainDue(s: EngineState, now: number): Job | null {
+export function brainDue(s: EngineState, now: number, modelVer?: string): Job | null {
   const b = s.brain ?? EMPTY_BRAIN;
   const d = upcomingDeadline(s, now);
   let playersReason: string | null = null;
@@ -198,9 +202,11 @@ export function brainDue(s: EngineState, now: number): Job | null {
   if (playersReason) return { name: 'allPlayers', reason: playersReason };
   if (b.featuresGw < b.lastFinishedGw) return { name: 'history', reason: `GW${b.featuresGw + 1}`, arg: { gw: b.featuresGw + 1 } };
   if (!b.fixturesAt) return null; // لسه ماتشات الأفق متحملتش (شغلانة fixtures)
-  const inputsAt = Math.max(b.allPlayersAt, b.fixturesAt, b.featuresAt);
+  const inputsAt = Math.max(b.allPlayersAt, b.fixturesAt, b.featuresAt, b.marketAt ?? 0);
   if (b.modelAt < inputsAt && (b.modelAt === 0 || now - b.modelAt >= INTERVALS.modelMinGap))
     return { name: 'model', reason: b.modelAt ? 'new inputs' : 'first' };
+  // نسخة جديدة اتنشرت (موديل أو مواصفات اتغيرت): نعيد الموديل من غير ما نستنى بيانات جديدة
+  if (modelVer && b.modelAt && b.modelVer !== modelVer) return { name: 'model', reason: 'new version' };
   if (b.modelAt) {
     for (const t of s.teams) {
       const at = b.plansAt[String(t.id)] ?? 0;
@@ -233,7 +239,8 @@ export function rivalsDue(s: EngineState, now: number): Job | null {
 
 /** الشغلانة الجاية، أو null لو مفيش حاجة (التشغيلة تطلع على طول) */
 /** marketOn: أسعار المراهنات داخلة في الموديل (params.market)، فتشغيلة الأسعار شغالة */
-export function pickJob(s: EngineState, now: number, outboxDue: boolean, marketOn = false): Job | null {
+/** modelVer: نسخة الكود المنشورة، ولو اتغيرت الموديل بيتعاد (D34) */
+export function pickJob(s: EngineState, now: number, outboxDue: boolean, marketOn = false, modelVer?: string): Job | null {
   if (outboxDue) return { name: 'deliver', reason: 'outbox' };
 
   if (s.report) {
@@ -273,11 +280,11 @@ export function pickJob(s: EngineState, now: number, outboxDue: boolean, marketO
 
   if (since(s, 'fixtures', now) >= INTERVALS.fixtures || !(s.brain ?? EMPTY_BRAIN).fixturesAt) return { name: 'fixtures', reason: 'interval' };
   if (marketOn && since(s, 'odds', now) >= oddsInterval(s, now)) return { name: 'odds', reason: 'interval' };
-  return brainDue(s, now);
+  return brainDue(s, now, modelVer);
 }
 
 /** أقرب وقت ممكن يبقى فيه شغل (عشان التشغيلات اللي قبله تطلع من غير ما تقرا حاجة) */
-export function nextWake(s: EngineState, now: number, outboxNext: number | null, marketOn = false): number {
+export function nextWake(s: EngineState, now: number, outboxNext: number | null, marketOn = false, modelVer?: string): number {
   const c: number[] = [];
   if (outboxNext !== null) c.push(outboxNext);
   const d = upcomingDeadline(s, now);
@@ -293,7 +300,7 @@ export function nextWake(s: EngineState, now: number, outboxNext: number | null,
   c.push(b.allPlayersAt + INTERVALS.allPlayers, b.modelAt + INTERVALS.modelMinGap);
   if (d) for (const before of INTERVALS.allPlayersBeforeReminders) c.push(d.at - before);
   // شغل العقل المستني (زي history جولة ورا جولة): نصحى بعد دقيقة، شغلانة واحدة في كل مرة (D12)
-  if (brainDue(s, now) || rivalsDue(s, now) || s.live?.dayPending) c.push(now + MIN);
+  if (brainDue(s, now, modelVer) || rivalsDue(s, now) || s.live?.dayPending) c.push(now + MIN);
   const ld = lastDeadline(s, now);
   if (ld) c.push(ld.at + INTERVALS.teamsAfterDeadline);
   if (d) c.push(d.at + INTERVALS.teamsAfterDeadline);
