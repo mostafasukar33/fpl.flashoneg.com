@@ -3,3 +3,8 @@ export * from './push/webpush';
 export * from './rules/transfers';
 export * from './fpl/bootstrapPartial';
 export * from './scoring/points';
+export * from './fpl/types';
+export * from './fpl/team';
+export * from './notify/settings';
+export * from './notify/quiet';
+export * from './notify/alerts';
