@@ -154,6 +154,8 @@ export interface PriceMove {
   /** لو في فريقك: فلوس البيع دلوقتي وبعد التغيير */
   sellNow?: number;
   sellAfter?: number;
+  /** المرحلة 8 (و): اللاعب ده في خطة الجولة: هتشتريه (buy) أو هتبيعه (sell) */
+  planned?: 'buy' | 'sell';
 }
 
 /** likelihood من -5 لـ +5: ±3 = من 40% لـ 95%، و±4/±5 = 95% أو أكتر (من بيانات FPL الحقيقية) */
@@ -164,8 +166,12 @@ export function priceMoves(
   squad: Map<number, number>, // id → سعر الشراء
   watch: Iterable<number>,
   fee = 0.5,
+  /** تبديلات الخطة المحفوظة (من غير طلبات جديدة) */
+  plan: { out: number; in: number }[] = [],
 ): PriceMove[] {
   const out: PriceMove[] = [];
+  const buys = new Set(plan.map((m) => m.in));
+  const sells = new Set(plan.map((m) => m.out));
   const consider = (id: number, inSquad: boolean) => {
     const p = players.get(id);
     const proj = p?.price_change_projections?.find((x) => x.offset === 0);
@@ -176,6 +182,9 @@ export function priceMoves(
     // لاعب عندك: يهمنا النزول (وكمان الطلوع بيزوّد فلوس بيعك). لاعب في المتابعة: يهمنا الطلوع بس
     if (!inSquad && dir === 'down') return;
     const m: PriceMove = { id, name: p.web_name, dir, percent: Number(proj.projected_percent), likelihood: lk, now: p.now_cost };
+    // التوقيت يفرق بس لو التبديلة في الخطة: اشتري قبل ما يعلى، وبيع قبل ما ينزل
+    if (!inSquad && buys.has(id) && dir === 'up') m.planned = 'buy';
+    if (inSquad && sells.has(id) && dir === 'down') m.planned = 'sell';
     if (inSquad) {
       const buy = squad.get(id)!;
       m.sellNow = sellingPrice(buy, p.now_cost, fee);
@@ -184,11 +193,17 @@ export function priceMoves(
     out.push(m);
   };
   for (const id of squad.keys()) consider(id, true);
-  for (const id of watch) if (!squad.has(id)) consider(id, false);
-  return out.sort((a, b) => Math.abs(b.likelihood) - Math.abs(a.likelihood));
+  const seen = new Set<number>();
+  for (const id of [...watch, ...buys]) if (!squad.has(id) && !seen.has(id)) (seen.add(id), consider(id, false));
+  return out.sort((a, b) => Number(!!b.planned) - Number(!!a.planned) || Math.abs(b.likelihood) - Math.abs(a.likelihood));
 }
 
 export function priceLine(m: PriceMove): string {
+  if (m.planned === 'buy') return `🛒 لو هتجيب ${m.name}، جيبه النهارده قبل ما يغلى 0.1 (دلوقتي ${money(m.now)}، وهو في خطتك)`;
+  if (m.planned === 'sell') {
+    const loss = m.sellNow !== undefined && m.sellAfter !== undefined ? m.sellNow - m.sellAfter : 0;
+    return `🏷️ بيع ${m.name} النهارده قبل ما يرخص${loss > 0 ? ` (هتكسب ${money(loss)} زيادة: ${money(m.sellNow!)} بدل ${money(m.sellAfter!)})` : ''}، وهو في خطتك`;
+  }
   const arrow = m.dir === 'down' ? '🔻' : '🔺';
   const base = `${arrow} ${m.name} ${money(m.now)} (${m.percent > 0 ? '+' : ''}${m.percent.toFixed(0)}%)`;
   if (m.sellNow === undefined || m.sellAfter === undefined) return `${base} · في المتابعة`;
@@ -202,7 +217,14 @@ export function buildPriceAlert(moves: PriceMove[], priceDeadline: string): Aler
   const at = Date.parse(priceDeadline);
   const down = moves.filter((m) => m.dir === 'down' && m.sellNow !== undefined);
   const hurts = down.filter((m) => m.sellAfter! < m.sellNow!);
-  const title = hurts.length
+  const planned = moves.filter((m) => m.planned);
+  const title = planned.length
+    ? planned.length === 1
+      ? planned[0]!.planned === 'buy'
+        ? `🛒 جيب ${planned[0]!.name} النهارده قبل ما يغلى`
+        : `🏷️ بيع ${planned[0]!.name} النهارده قبل ما يرخص`
+      : `⏰ ${planned.length} تبديلات في خطتك سعرها هيتغير الليلة`
+    : hurts.length
     ? `💸 ${hurts.length === 1 ? hurts[0]!.name : `${hurts.length} لعيبة عندك`} هينزل الليلة`
     : down.length
       ? `💸 ${down.length === 1 ? down[0]!.name : `${down.length} لعيبة عندك`} هينزل الليلة، من غير أثر على البيع`
@@ -215,7 +237,7 @@ export function buildPriceAlert(moves: PriceMove[], priceDeadline: string): Aler
     body: lines.slice(0, 3).join('\n'),
     detail: `التغيير ${cairoTime(at)} بتوقيت القاهرة.\n${lines.join('\n')}`,
     url: '/#team',
-    urgency: 'normal',
+    urgency: planned.length ? 'high' : 'normal',
     expiresAt: at,
     playerIds: moves.map((m) => m.id),
   };

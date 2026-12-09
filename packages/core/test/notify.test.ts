@@ -131,6 +131,25 @@ describe('price alerts (6)', () => {
     expect(a.key.startsWith('price:2026-12-10:')).toBe(true);
     expect(buildPriceAlert([], '2026-12-10T00:00:00Z')).toBeNull();
   });
+  it('D39: تبديلة في الخطة ← اشتري قبل ما يعلى / بيع قبل ما ينزل، واللي مش في الخطة كلام عادي', () => {
+    const cur = new Map([
+      [1, P({ id: 1, web_name: 'Out', now_cost: 60, price_change_projections: proj(-4, '-99') })], // هبيعه وهينزل
+      [7, P({ id: 7, web_name: 'In', now_cost: 75, price_change_projections: proj(4, '98') })], // هشتريه وهيعلى (مش في المتابعة)
+      [8, P({ id: 8, web_name: 'Other', now_cost: 75, price_change_projections: proj(4, '98') })], // هيعلى بس مش في الخطة ولا المتابعة
+      [9, P({ id: 9, web_name: 'Cheap', now_cost: 45, price_change_projections: proj(-4, '-99') })], // هشتريه بس هينزل: استنى مش لازم النهارده
+    ]);
+    const moves = priceMoves(cur, new Map([[1, 65]]), [], 0.5, [{ out: 1, in: 7 }, { out: 1, in: 9 }]);
+    expect(moves.map((m) => [m.name, m.planned])).toEqual([['Out', 'sell'], ['In', 'buy']]);
+    const a = buildPriceAlert(moves, '2026-12-10T00:00:00Z')!;
+    expect(a.title).toBe('⏰ 2 تبديلات في خطتك سعرها هيتغير الليلة');
+    expect(a.urgency).toBe('high');
+    expect(a.body).toContain('بيع Out النهارده قبل ما يرخص (هتكسب 0.1 زيادة: 6.0 بدل 5.9)');
+    expect(a.body).toContain('لو هتجيب In، جيبه النهارده قبل ما يغلى 0.1');
+    const one = buildPriceAlert(priceMoves(cur, new Map(), [], 0.5, [{ out: 1, in: 7 }]), '2026-12-10T00:00:00Z')!;
+    expect(one.title).toBe('🛒 جيب In النهارده قبل ما يغلى');
+    // من غير خطة: نفس الكلام القديم
+    expect(priceMoves(cur, new Map([[1, 65]]), [8]).every((m) => !m.planned)).toBe(true);
+  });
   it('skips locked prices', () => {
     const cur = new Map([[1, P({ now_cost: 53, price_change_locked_until: '2026-12-12T00:00:00Z', price_change_projections: proj(-5, '-100') })]]);
     expect(priceMoves(cur, new Map([[1, 50]]), [])).toHaveLength(0);

@@ -871,7 +871,7 @@ export class Brain extends DurableObject<Env> {
       const relevant = new Set([...squad.keys(), ...d.s.watchlist]);
       const alerts = [...detectStatusChanges(prev, cur, relevant, nextGw), ...detectRiskChanges(prev, cur, relevant)];
       if (priceWindow && pd) {
-        const pa = buildPriceAlert(priceMoves(cur, squad, d.s.watchlist, boot.rules.transfers_sell_on_fee), pd.s);
+        const pa = buildPriceAlert(priceMoves(cur, squad, d.s.watchlist, boot.rules.transfers_sell_on_fee, (d.s.teamId ? this.planFor(d.s.teamId, nextGw)?.moves : null) ?? []), pd.s);
         if (pa) alerts.push(pa);
       }
       for (const a of alerts) if (this.enqueue(d, a, now)) n++;
