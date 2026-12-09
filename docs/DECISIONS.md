@@ -106,3 +106,8 @@
 ### D21: الـ CPU في الإنتاج بعد المرحلة 1 (9/12/2026)
 - **القياس:** الـ cron 0ms، والـ tick العادي من 1 لـ 4ms، والـ API من 0 لـ 2ms. تحميل bootstrap جوه الـ alarm بتاع الـ DO أخد 10 و14ms، وكان `ok` ومتقفلش.
 - **القرار:** نكمل على المجاني بسياسة D12 (job واحدة في كل تشغيلة). **لو ظهر `exceededCpu`، نروح لـ Workers Paid** من غير ما الكود يتغير، والسجلات (جدول `runs` وconsole) بتوضح أي job اتأثرت.
+
+### D22: الدومين بـ route مش custom domain (9/12/2026)
+- `fpl.flashoneg.com/*` → `fpl-pro` كـ route في `wrangler.jsonc`. السجل `AAAA *.flashoneg.com` الموجود (proxied) بيوصّل الدومين، والـ Universal SSL بيغطي `*.flashoneg.com`، فمفيش أي DNS جديد.
+- الـ route الأدق بيكسب الـ wildcard `*.flashoneg.com/*` بتاع hesabat، وhesabat نفسه متلمسش.
+- `workers_dev` فاضل شغال، كاحتياطي ومكان تجربة.

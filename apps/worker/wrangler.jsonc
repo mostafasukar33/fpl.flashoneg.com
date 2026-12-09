@@ -7,7 +7,9 @@
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
   "preview_urls": false,
-  // ممنوع routes هنا لحد بوابة ب (fpl.flashoneg.com/* بس، وبموافقة صريحة)
+  // بوابة ب (9/12/2026، بموافقة صاحب المشروع): route واحد بس، ومن غير custom domain ولا DNS جديد.
+  // الـ wildcard *.flashoneg.com/* بتاع hesabat فاضل زي ما هو، والـ route الأدق ده بيكسبه.
+  "routes": [{ "pattern": "fpl.flashoneg.com/*", "zone_id": "3d383634cf29dddb91d46fb1d5d2c2a9" }],
   // الواجهة: ناتج build بتاع apps/web. الـ /api/* بس بيوصل للـ Worker، والباقي SPA.
   "assets": {
     "directory": "./public",
