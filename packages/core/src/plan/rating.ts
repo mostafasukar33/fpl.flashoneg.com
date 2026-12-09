@@ -426,3 +426,40 @@ export function ratingUpgrades(i: PlanInput, rating: Pick<TeamRating, 'bestPts' 
   if (bold) out.push(make('hit', bold.moves, bold.hits));
   return out;
 }
+
+// ───────────── تقييم تشكيلة بسرعة (للمخطط) ─────────────
+
+export interface SquadScore {
+  /** من 100 قدام أحسن 15 (من غير الخصم) */
+  score: number;
+  /** بعد خصم الـ -4 */
+  net: number;
+  pts: number;
+  /** نقط كل خط في الـ 11 (بالكابتن وبأوزان الأفق) */
+  lines: Record<Position, number>;
+}
+
+/**
+ * يقيّم تشكيلة قدام أحسن 15 اللي اتحسبت مرة في التقييم، من غير MILP تاني (سريع: ينفع لـ 25 بديل مرة واحدة).
+ * from: أول جولة بتتحسب (تبديلات جولة متأخرة في المخطط)، وhits: عدد الـ -4 في الجولة دي.
+ */
+export function scoreSquad(
+  squad: number[], best: number[], weights: number[], xpOf: (id: number, g: number) => number, posOf: (id: number) => Position, from = 0, hits = 0,
+): SquadScore {
+  const w = weights.map((x, g) => (g >= from ? x : 0));
+  const pts = squadPoints(squad, w, xpOf, posOf);
+  const bestPts = Math.max(squadPoints(best, w, xpOf, posOf), pts);
+  const lines: Record<Position, number> = { GKP: 0, DEF: 0, MID: 0, FWD: 0 };
+  for (let g = 0; g < w.length; g++) {
+    if (!w[g]) continue;
+    const lu = bestLineup(squad, g, xpOf, posOf);
+    for (const id of lu.xi) lines[posOf(id)] += w[g]! * xpOf(id, g) * (id === lu.captain ? 2 : 1);
+  }
+  const pen = 4 * hits * (w[from] ?? 0);
+  return {
+    score: bestPts > 0 ? Math.min(100, (100 * pts) / bestPts) : 0,
+    net: bestPts > 0 ? Math.max(0, Math.min(100, (100 * (pts - pen)) / bestPts)) : 0,
+    pts,
+    lines,
+  };
+}

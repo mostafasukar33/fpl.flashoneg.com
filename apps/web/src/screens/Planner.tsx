@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { money, type Move, type PlanPlayer, type Position } from '@fpl/core';
-import { manual, sendPlan, usePlan } from '../brain';
+import { money, ratingBand, type Move, type PlanPlayer, type Position, type SquadScore } from '@fpl/core';
+import { manual, rateSquads, sendPlan, usePlan, useRating } from '../brain';
+import { navigate } from '../router';
 import type { ManualResult } from '../brainTypes';
 import { RecordButton, RecordedBanner } from '../recorded';
 import { Btn, Card, ErrorBox, Name, Note, Skeleton } from '../ui';
@@ -13,6 +14,9 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
 export function Planner() {
   const [force, setForce] = useState(0);
   const st = usePlan(force);
+  // التقييم بيتحسب مرة (أحسن 15 بنفس فلوسك)، وبعدها أي تبديلة بتتقيّم فورًا
+  const rt = useRating(null, force);
+  const ready = !!rt.result;
   const r = st.result;
   const team = st.team?.team;
   const teams = st.team?.teams ?? {};
@@ -42,8 +46,10 @@ export function Planner() {
     if (!team || !r) return null;
     const sell = new Map(team.squad.map((s) => [s.id, s.sell]));
     let squad = team.squad.map((s) => s.id);
+    let before = squad;
     let bank = team.bank;
     for (let k = 0; k <= g; k++) {
+      if (k === g) before = squad;
       for (const m of moves[k] ?? []) {
         bank += (sell.get(m.out) ?? 0) - (pm.get(m.in)?.price ?? 0);
         sell.delete(m.out);
@@ -51,23 +57,27 @@ export function Planner() {
         squad = squad.map((x) => (x === m.out ? m.in : x));
       }
     }
-    return { squad, bank, sell };
+    return { squad, before, bank, sell };
   }, [team, r, moves, g, pm]);
 
-  if (!r || !team || !state)
-    return (
-      <main class="pt-safe space-y-3 px-4">
-        <h1 class="mt-2 text-lg font-bold">المخطط</h1>
-        {st.error && st.error !== 'pending' ? <ErrorBox>{st.error}</ErrorBox> : st.error === 'pending' ? <Note>الموديل بيتجهز لأول مرة. جرّب كمان كام دقيقة.</Note> : <Skeleton h="h-64" />}
-      </main>
-    );
+  // التقييم قبل تبديلات الجولة دي وبعدها (وبعد الخصم)
+  const hitsG = res?.perGw[g]?.hits ?? 0;
+  const [score, setScore] = useState<{ before: SquadScore; after: SquadScore } | null>(null);
+  useEffect(() => {
+    if (!ready || !state) return;
+    let alive = true;
+    Promise.all([rateSquads([state.before], g, 0), rateSquads([state.squad], g, hitsG)]).then(([a, b]) => {
+      if (alive && a.ready && b.ready) setScore({ before: a.scores[0]!, after: b.scores[0]! });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ready, rt.result, state, hitsG]);
 
-  const lineup = res?.perGw[g]?.lineup;
-  const inXi = new Set(lineup?.xi ?? []);
   const fromG = (p: PlanPlayer) => p.xp.slice(g).reduce((a, b) => a + b, 0);
 
   const candidates = (() => {
-    if (picking === null) return [];
+    if (picking === null || !r || !state) return [];
     const out = pm.get(picking)!;
     const budget = state.bank + (state.sell.get(picking) ?? out.price);
     const counts = new Map<number, number>();
@@ -80,6 +90,37 @@ export function Planner() {
       .sort((a, b) => b.d - a.d)
       .slice(0, 25);
   })();
+
+  // قايمة الاختيار فوق الفريق: نوديك عندها لما تدوس "بدّل"
+  useEffect(() => {
+    if (picking !== null) document.getElementById('picker')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [picking]);
+
+  const [candScore, setCandScore] = useState<Map<number, number>>(new Map());
+  const candKey = picking === null ? '' : `${picking}|${g}|${state?.squad.join(',')}|${candidates.map((c) => c.p.id).join(',')}`;
+  useEffect(() => {
+    if (!ready || picking === null || !state || !candidates.length) return setCandScore(new Map());
+    let alive = true;
+    rateSquads(candidates.map((c) => state.squad.map((x) => (x === picking ? c.p.id : x))), g, 0).then((x) => {
+      if (alive && x.ready) setCandScore(new Map(candidates.map((c, k) => [c.p.id, x.scores[k]!.score])));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [candKey, ready, rt.result]);
+  const baseScore = score?.after.score ?? null;
+  const shown = baseScore !== null && candScore.size ? [...candidates].sort((a, b) => (candScore.get(b.p.id) ?? 0) - (candScore.get(a.p.id) ?? 0)) : candidates;
+
+  if (!r || !team || !state)
+    return (
+      <main class="pt-safe space-y-3 px-4">
+        <h1 class="mt-2 text-lg font-bold">المخطط</h1>
+        {st.error && st.error !== 'pending' ? <ErrorBox>{st.error}</ErrorBox> : st.error === 'pending' ? <Note>الموديل بيتجهز لأول مرة. جرّب كمان كام دقيقة.</Note> : <Skeleton h="h-64" />}
+      </main>
+    );
+
+  const lineup = res?.perGw[g]?.lineup;
+  const inXi = new Set(lineup?.xi ?? []);
 
   function addMove(inId: number) {
     if (picking === null) return;
@@ -172,6 +213,8 @@ export function Planner() {
         <p class="mt-1 text-center text-xs text-mute">البنك في الجولة {r.gws[g]}: {money(state.bank)} · التبديلات المجانية دلوقتي: {r.ft}</p>
       </Card>
 
+      <RatingBox score={score} ready={ready} error={rt.error} hits={hitsG} moved={(moves[g]?.length ?? 0) > 0} from={r.gws[g]!} to={r.gws[r.gws.length - 1]!} />
+
       {(moves[g]?.length ?? 0) > 0 && (
         <Card title={`تبديلات الجولة ${r.gws[g]}`}>
           <ul class="divide-y divide-line">
@@ -200,7 +243,8 @@ export function Planner() {
       )}
 
       {picking !== null && (
-        <Card title={<span>بدّل <Name>{pm.get(picking)?.name ?? ''}</Name></span>} action={<button class="min-h-11 px-2 text-sm text-mute" onClick={() => setPicking(null)}>إلغاء</button>}>
+        <Card id="picker" title={<span>بدّل <Name>{pm.get(picking)?.name ?? ''}</Name></span>} action={<button class="min-h-11 px-2 text-sm text-mute" onClick={() => setPicking(null)}>إلغاء</button>}>
+          <p class="mb-2 text-xs text-mute">جنب كل لاعب: تقييم فريقك لو دخل (والفرق)، و"ن" = فرق نقطه المتوقعة. مترتبين بالتقييم.</p>
           <input
             dir="auto"
             placeholder="دوّر بالاسم (بالإنجليزي)"
@@ -209,16 +253,29 @@ export function Planner() {
             class="mb-2 min-h-11 w-full rounded-xl border border-line bg-bg px-3 outline-none focus:border-brand"
           />
           <ul class="max-h-80 divide-y divide-line overflow-y-auto">
-            {candidates.map(({ p, d }) => (
-              <li key={p.id}>
-                <button class="flex min-h-11 w-full items-center justify-between gap-2 px-1 text-start text-sm" onClick={() => addMove(p.id)}>
-                  <span class="min-w-0">
-                    <Name>{p.name}</Name> <span class="text-xs text-mute">{teams[p.team]} · {money(p.price)}</span>
-                  </span>
-                  <span class={`shrink-0 ${d > 0 ? 'text-brand' : 'text-mute'}`}>{d >= 0 ? '+' : ''}{x1(d)}</span>
-                </button>
-              </li>
-            ))}
+            {shown.map(({ p, d }) => {
+              const cs = candScore.get(p.id);
+              const dr = cs !== undefined && baseScore !== null ? cs - baseScore : null;
+              return (
+                <li key={p.id}>
+                  <button class="flex min-h-11 w-full items-center justify-between gap-2 px-1 text-start text-sm" onClick={() => addMove(p.id)}>
+                    <span class="min-w-0">
+                      <Name>{p.name}</Name> <span class="text-xs text-mute">{teams[p.team]} · {money(p.price)}</span>
+                    </span>
+                    <span class="flex shrink-0 items-center gap-2">
+                      <span class="text-xs text-mute"><bdi dir="ltr">{d >= 0 ? '+' : ''}{x1(d)}</bdi> ن</span>
+                      {dr !== null ? (
+                        <span class={`min-w-16 rounded-lg px-2 py-0.5 text-center text-xs font-semibold ${dr > 0.05 ? 'bg-brand/15 text-brand' : dr < -0.05 ? 'bg-bad/10 text-bad' : 'bg-card2 text-mute'}`}>
+                          {Math.round(cs!)} <bdi dir="ltr">({dr >= 0 ? '+' : ''}{x1(dr)})</bdi>
+                        </span>
+                      ) : (
+                        <span class="min-w-16 text-center text-xs text-mute">…</span>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
             {!candidates.length && <li class="py-3 text-center text-sm text-mute">مفيش حد في الميزانية</li>}
           </ul>
         </Card>
@@ -265,3 +322,78 @@ export function Planner() {
     </main>
   );
 }
+
+const BAND_TEXT = { great: 'text-brand', good: 'text-brand2', ok: 'text-warn', poor: 'text-bad' } as const;
+const LINES: [Position, string][] = [['GKP', 'حراسة'], ['DEF', 'دفاع'], ['MID', 'وسط'], ['FWD', 'هجوم']];
+
+/** تقييم فريقك قبل تبديلات الجولة وبعدها: الرقم من 100، والفرق، وبعد الخصم، وكل خط كسب أو خسر كام */
+function RatingBox(p: { score: { before: SquadScore; after: SquadScore } | null; ready: boolean; error: string; hits: number; moved: boolean; from: number; to: number }) {
+  const title = (
+    <span>
+      تقييم فريقك <span class="text-xs font-normal text-mute">من 100</span>
+    </span>
+  );
+  const action = (
+    <button class="min-h-11 px-1 text-sm text-brand" onClick={() => navigate('/rating')}>
+      التفاصيل ←
+    </button>
+  );
+  if (!p.score)
+    return (
+      <Card title={title} action={action}>
+        {p.error && p.error !== 'pending' ? <p class="text-sm text-bad">مش قادر أحسب التقييم: {p.error}</p> : <p class="text-sm text-mute">بحسب أحسن 15 بنفس فلوسك (أول مرة بس، كام ثانية)…</p>}
+      </Card>
+    );
+  const { before: b, after: a } = p.score;
+  const d = a.score - b.score;
+  const big = (n: number) => <span class={`text-3xl font-bold ${BAND_TEXT[ratingBand(n)]}`}>{Math.round(n)}</span>;
+  return (
+    <Card title={title} action={action}>
+      {p.moved ? (
+        <div class="flex items-center justify-center gap-3">
+          <div class="text-center">
+            <div class="text-xs text-mute">قبل</div>
+            {big(b.score)}
+          </div>
+          <span class="text-xl text-mute">←</span>
+          <div class="text-center">
+            <div class="text-xs text-mute">بعد تبديلاتك</div>
+            {big(a.score)}
+          </div>
+          <span class={`rounded-xl px-2.5 py-1 text-lg font-bold ${d > 0.05 ? 'bg-brand/15 text-brand' : d < -0.05 ? 'bg-bad/10 text-bad' : 'bg-card2 text-mute'}`}>
+            <bdi dir="ltr">{`${d >= 0 ? '+' : ''}${x1(d)}`}</bdi>
+          </span>
+        </div>
+      ) : (
+        <div class="flex items-center gap-3">
+          {big(a.score)}
+          <p class="text-sm text-mute">دوس "بدّل" على أي لاعب، وهتشوف التقييم بيتغير إزاي قبل ما تأكد.</p>
+        </div>
+      )}
+      {p.moved && p.hits > 0 && (
+        <p class={`mt-2 text-center text-sm ${a.net >= b.score ? 'text-brand' : 'text-bad'}`}>
+          بعد خصم الـ -{p.hits * 4}: {Math.round(a.net)} {a.net >= b.score ? '(لسه أحسن من قبل)' : '(الخصم أكبر من المكسب)'}
+        </p>
+      )}
+      {p.moved && (
+        <div class="mt-3 grid grid-cols-4 gap-1.5 text-center">
+          {LINES.map(([pos, label]) => {
+            const x = a.lines[pos] - b.lines[pos];
+            return (
+              <div key={pos} class="rounded-xl bg-card2 py-1.5">
+                <div class="text-xs text-mute">{label}</div>
+                <div class={`text-sm font-semibold ${x > 0.05 ? 'text-brand' : x < -0.05 ? 'text-bad' : 'text-mute'}`}>
+                  <bdi dir="ltr">{Math.abs(x) < 0.05 ? '=' : `${x > 0 ? '+' : ''}${x1(x)}`}</bdi>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p class="mt-2 text-xs text-mute">
+        قدام أحسن 15 تقدر تجيبهم بنفس فلوسك، على الجولات ج{p.from}–ج{p.to}. وفرق الخطوط بالنقط المتوقعة في الـ 11 (بالكابتن).
+      </p>
+    </Card>
+  );
+}
+

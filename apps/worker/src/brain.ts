@@ -86,7 +86,7 @@ const HOUR = 60 * MIN;
 /** أسعار المراهنات داخلة في الموديل؟ (من ملف الأرقام المتدرب) */
 const MARKET_ON = !!PARAMS.market && (PARAMS.market.weight > 0 || (PARAMS.market.def ?? 0) > 0);
 const ODDS_URL = 'https://www.football-data.co.uk/fixtures.csv';
-export const VERSION = 'rating-b-2026-12-09';
+export const VERSION = 'rating-c-2026-12-09';
 
 export interface ApiResult {
   status: number;

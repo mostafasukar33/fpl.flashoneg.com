@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import highsLoader from 'highs';
 import {
-  bestLineup, bestSquad, fixtureEase, planNext, rateTeam, ratingBand, ratingUpgrades, rng, squadPoints, typicalSquad, HORIZON_WEIGHTS,
+  bestLineup, bestSquad, fixtureEase, planNext, rateTeam, ratingBand, ratingUpgrades, rng, scoreSquad, squadPoints, typicalSquad, HORIZON_WEIGHTS,
   type FdrRow, type LpSolver, type PlanPlayer, type Position,
 } from '../src/index';
 
@@ -191,4 +191,32 @@ describe('تقييم الفريق (أ)', { timeout: 60000 }, async () => {
       for (const u of ups.filter((u) => u.kind === 'hit')) expect(u.hits).toBeGreaterThan(0);
     }
   }, 60000);
+
+  it('تقييم سريع للمخطط: نفس رقم التقييم، والخطوط مجموعها النقط، والـ -4 بتنزّل الرقم', () => {
+    const { players, gws } = market(6);
+    const pm = new Map(players.map((p) => [p.id, p]));
+    const xpOf = (id: number, g: number) => pm.get(id)?.xp[g] ?? 0;
+    const posOf = (id: number) => pm.get(id)?.pos ?? 'MID';
+    const best = bestSquad(players, { budget: 1000, weights: HORIZON_WEIGHTS }, highs).squad;
+    const mid = best.find((id) => pm.get(id)!.pos === 'MID')!;
+    const worse = players.filter((p) => p.pos === 'MID' && !best.includes(p.id)).sort((a, b) => a.xp[0]! - b.xp[0]!)[0]!.id;
+    const squad = best.map((id) => (id === mid ? worse : id));
+    const spent = squad.reduce((a, id) => a + pm.get(id)!.price, 0);
+    const r = rateTeam({ players, squad: squad.map((id) => ({ id, sell: pm.get(id)!.price })), bank: Math.max(0, 1000 - spent), gws, solver: highs, light: true });
+    const w = HORIZON_WEIGHTS.slice(0, gws.length);
+    const s = scoreSquad(squad, r.bestSquad, w, xpOf, posOf);
+    expect(s.score).toBeCloseTo(r.score, 6);
+    expect(s.lines.GKP + s.lines.DEF + s.lines.MID + s.lines.FWD).toBeCloseTo(s.pts, 6);
+    // الرجوع للأحسن: 100، وأعلى من قبل
+    const back = scoreSquad(r.bestSquad, r.bestSquad, w, xpOf, posOf);
+    expect(back.score).toBeCloseTo(100, 6);
+    expect(back.lines.MID).toBeGreaterThan(s.lines.MID);
+    // -4: الرقم بعد الخصم أقل
+    const hit = scoreSquad(r.bestSquad, r.bestSquad, w, xpOf, posOf, 0, 1);
+    expect(hit.net).toBeLessThan(hit.score);
+    expect(hit.net).toBeCloseTo(100 * (back.pts - 4) / back.pts, 6);
+    // جولة متأخرة: الجولات اللي قبلها مبتتحسبش
+    const late = scoreSquad(squad, r.bestSquad, w, xpOf, posOf, 3);
+    expect(late.pts).toBeCloseTo(squadPoints(squad, w.map((x, g) => (g >= 3 ? x : 0)), xpOf, posOf), 6);
+  });
 });

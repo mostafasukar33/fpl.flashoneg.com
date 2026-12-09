@@ -1,3 +1,4 @@
+import type { SquadScore } from '@fpl/core';
 import type {
   FdrRow, FixtureChange, StatRow,
   BacktestResult, CaptainPick, SeasonChipPlan, ChipAdvice, Fixture, Lineup, Metrics, Move, PlanOption, PlanPlayer, PlanSettings, PlanSummary, PlayerRow,
@@ -32,7 +33,14 @@ export type BrainRequest =
   | { type: 'manual'; moves: Move[][] }
   | { type: 'accuracy'; token: string }
   | { type: 'analysis'; model: ModelInputsView }
-  | { type: 'rating'; model: ModelInputsView; team: RatingTeam; prefs: PlanSettings; upgrades?: TeamSummary | null; rivals?: RatingTeam[] };
+  | { type: 'rating'; model: ModelInputsView; team: RatingTeam; prefs: PlanSettings; upgrades?: TeamSummary | null; rivals?: RatingTeam[] }
+  | { type: 'rateSquads'; squads: number[][]; from: number; hits: number };
+
+/** تقييم سريع لتشكيلات في المخطط (قدام أحسن 15 اللي اتحسبت في آخر تقييم لفريقك). ready=false: التقييم لسه متحسبش */
+export interface RateSquadsResult {
+  ready: boolean;
+  scores: SquadScore[];
+}
 
 /** فريق نقيّمه: فريقك (بفلوس البيع الحقيقية) أو فريق تاني من تشكيلته العامة (فلوس البيع = السعر، تقريب) */
 export interface RatingTeam {

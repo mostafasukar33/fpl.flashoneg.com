@@ -37,13 +37,17 @@ import {
   type PlanPlayer,
   type Projection,
   rateTeam,
+  RATING_WEIGHTS,
+  scoreSquad,
   ratingUpgrades,
   fixtureEase,
   expandStats,
 } from '@fpl/core';
-import type { AnalysisResult, BrainRequest, ModelInputsView, OptionView, PlanResult, AccuracyResult, RatingResult } from './brainTypes';
+import type { AnalysisResult, BrainRequest, ModelInputsView, OptionView, PlanResult, AccuracyResult, RatingResult, RateSquadsResult } from './brainTypes';
 
 let last: { input: PlanInput; players: PlanPlayer[] } | null = null;
+/** آخر تقييم لفريقك: أحسن 15 والتوقعات، عشان المخطط يقيّم أي تشكيلة بسرعة */
+let rateRef: { pm: Map<number, PlanPlayer>; weights: number[]; best: number[] } | null = null;
 
 /**
  * HiGHS (MILP) بيتحمل لما شاشة الخطة تتفتح بس (الـ JS حوالي 170KB والـ wasm حوالي 4MB، ومش في التحميل المسبق).
@@ -240,6 +244,7 @@ async function runRating(req: Extract<BrainRequest, { type: 'rating' }>): Promis
   for (const t of [req.team, ...(req.rivals ?? [])]) players.push(...extra(t.squad));
   const rate = (t: { squad: { id: number; sell: number }[]; bank: number }) => rateTeam({ players, squad: t.squad, bank: t.bank, gws, solver: highs, priceTrend, fixtureCount, ease });
   const mine = { ...rate(req.team), key: req.team.key, name: req.team.name, approxSell: req.team.approxSell };
+  if (req.upgrades) rateRef = { pm: new Map(players.map((p) => [p.id, p])), weights: RATING_WEIGHTS[mine.method].slice(0, gws.length), best: mine.bestSquad };
   let upgrades: RatingResult['upgrades'] = [];
   if (req.upgrades) {
     const input = planInput(req.upgrades, players, gws, req.prefs, 'device');
@@ -253,6 +258,14 @@ async function runRating(req: Extract<BrainRequest, { type: 'rating' }>): Promis
   for (const t of [req.team, ...(req.rivals ?? [])]) for (const s of t.squad) ids.add(s.id);
   for (const u of upgrades) for (const mv of u.moves) ids.add(mv.in);
   return { gws, players: players.filter((p) => ids.has(p.id)), mine, upgrades, rivals, exact: mine.exact, ms: Math.round(performance.now() - t0) };
+}
+
+function runRateSquads(req: Extract<BrainRequest, { type: 'rateSquads' }>): RateSquadsResult {
+  const r = rateRef;
+  if (!r) return { ready: false, scores: [] };
+  const xpOf = (id: number, g: number) => r.pm.get(id)?.xp[g] ?? 0;
+  const posOf = (id: number) => r.pm.get(id)?.pos ?? 'MID';
+  return { ready: true, scores: req.squads.map((sq) => scoreSquad(sq, r.best, r.weights, xpOf, posOf, req.from, req.hits)) };
 }
 
 function runManual(moves: Move[][]) {
@@ -291,6 +304,7 @@ self.onmessage = async (e: MessageEvent<BrainRequest & { id: number }>) => {
     else if (e.data.type === 'manual') result = runManual(e.data.moves);
     else if (e.data.type === 'analysis') result = runAnalysis(e.data.model);
     else if (e.data.type === 'rating') result = await runRating(e.data);
+    else if (e.data.type === 'rateSquads') result = runRateSquads(e.data);
     else result = await runAccuracy(e.data.token);
     (self as unknown as Worker).postMessage({ id, ok: true, result });
   } catch (err) {
