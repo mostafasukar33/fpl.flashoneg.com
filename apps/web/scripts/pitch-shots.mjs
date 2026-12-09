@@ -131,7 +131,8 @@ async function run(theme) {
 
     // 5) البحث بالاسم
     await page.locator('button[aria-label^="بدّل "]').first().click();
-    await sheet.locator('li button').first().waitFor();
+    await sheet.locator('input').waitFor();
+    await page.waitForTimeout(500);
     await sheet.locator('input').fill('a');
     await page.waitForTimeout(700);
     check(await sheet.locator('text=نتيجة البحث').isVisible(), 'البحث بالاسم شغال');
@@ -162,8 +163,12 @@ async function run(theme) {
   await ctx.close();
 }
 
-await run('dark');
-await run('light');
+try {
+  await run('dark');
+  await run('light');
+} catch (e) {
+  errors.push('EXC ' + e.message.split('\n')[0]);
+}
 await browser.close();
 console.log(log.join('\n'));
 console.log(JSON.stringify({ errors }, null, 1));

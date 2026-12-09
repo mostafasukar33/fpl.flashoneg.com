@@ -471,7 +471,12 @@ function Sheet(p: {
               {group('اقتراحي', opts.filter((o) => o.pin))}
               {group('أحسن البدايل في فلوسك', opts.filter((o) => !o.pin && o.short === 0))}
               {group('هيعلّوا تقييمك، بس فلوسك مش هتكفيهم', opts.filter((o) => !o.pin && o.short > 0))}
-              {!opts.length && <p class="py-6 text-center text-sm text-mute">مفيش بدايل</p>}
+              {!opts.some((o) => !o.pin && o.short === 0) && (
+                <p class="py-4 text-center text-sm text-mute">
+                  {p.budget < 0 ? 'البنك بالسالب، فمفيش حد في فلوسك. ' : `مفيش بديل في فلوسك (المتاح ${money(Math.max(0, p.budget))} مليون). `}
+                  دوّر بالاسم وهيقولك ناقصك كام.
+                </p>
+              )}
             </>
           )}
         </div>
