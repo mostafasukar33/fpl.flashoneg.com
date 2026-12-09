@@ -202,7 +202,7 @@ describe('plan in notifications (5, and 1/2 with the plan)', () => {
   };
   it('the 24h reminder carries the transfer, the captain and a chip worth playing', () => {
     const { alert } = buildDeadlineAlert('deadline24', 15, '2026-12-12T13:30:00Z', team, players, undefined, plan);
-    expect(alert.body).toContain('🔁 Calafiori ← Gabriel · +6.4 على 6 جولات');
+    expect(alert.body).toContain('🔁 Gabriel مكان Calafiori · +6.4 على 6 جولات');
     expect(alert.body).toContain('🧢 الكابتن: Haaland (5.5)، والنايب De Cuyper');
     expect(alert.body).toContain('🎟️ التريبل كابتن الجولة دي (+7.1)');
     expect(alert.detail).toContain('المتوقع الجولة دي: 55.2 نقطة');
@@ -225,8 +225,8 @@ describe('plan in notifications (5, and 1/2 with the plan)', () => {
     expect(cap.url).toBe('/plan');
     expect(cap.bypassQuiet).toBe(false);
     const mv = buildPlanChangeAlert(plan, { ...plan, moves: [{ out: 8, outName: 'Calafiori', in: 5, inName: 'Saliba' }] }, 0)!;
-    expect(mv.body).toContain('Calafiori ← Saliba');
-    expect(mv.body).toContain('بدل: Calafiori ← Gabriel');
+    expect(mv.body).toContain('Saliba مكان Calafiori');
+    expect(mv.body).toContain('بدل: Gabriel مكان Calafiori');
     // نفس الخطة الجديدة = نفس المفتاح (منع التكرار لو رجعت واتغيرت تاني)
     expect(buildPlanChangeAlert(plan, { ...plan, moves: [{ out: 8, outName: 'Calafiori', in: 5, inName: 'Saliba' }] }, 0)!.key).toBe(mv.key);
   });

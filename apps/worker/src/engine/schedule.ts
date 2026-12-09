@@ -6,7 +6,7 @@
  * - fixtures / event-status / الفرق: ملفات صغيرة، كل واحد في تشغيلة.
  */
 
-export type JobName = 'deliver' | 'deadline' | 'report' | 'bootstrap' | 'teams' | 'eventStatus' | 'fixtures' | 'allPlayers' | 'history' | 'model' | 'plan';
+export type JobName = 'deliver' | 'deadline' | 'report' | 'bootstrap' | 'teams' | 'eventStatus' | 'fixtures' | 'allPlayers' | 'history' | 'model' | 'plan' | 'rivals' | 'live' | 'matchday';
 
 export interface Job {
   name: JobName;
@@ -39,7 +39,24 @@ export interface EngineState {
   currentGw: number | null;
   /** الموديل والمساعد (المرحلة 2) */
   brain: BrainState;
+  /** اللايف والدوري (المرحلة 3) */
+  live: LiveState;
 }
+
+export interface LiveState {
+  /** الجولة اللي ديدلاينها عدّى وبنتابعها (0 = لسه) */
+  gw: number;
+  /** المنافسين اتحملوا كلهم للجولة دي وإشعار 12 اتعمل */
+  rivalsDone: boolean;
+  /** آخر سحب للماتشات اللايف */
+  pollAt: number;
+  /** أيام الماتشات (بتوقيت القاهرة) اللي اتعملها إشعار 10 أو اتعدّت */
+  daysDone: string[];
+  /** يوم خلص ومستني حساب النقط (تشغيلة لوحدها لأنها بتقرا live كامل) */
+  dayPending: string | null;
+}
+
+export const EMPTY_LIVE: LiveState = { gw: 0, rivalsDone: false, pollAt: 0, daysDone: [], dayPending: null };
 
 export interface BrainState {
   /** آخر جولة اتضافت للمواصفات، وإمتى */
@@ -72,6 +89,7 @@ export const EMPTY_STATE: EngineState = {
   reportedGw: 0,
   currentGw: null,
   brain: EMPTY_BRAIN,
+  live: EMPTY_LIVE,
 };
 
 const MIN = 60_000;
@@ -96,6 +114,8 @@ export const INTERVALS = {
   allPlayersBeforeReminders: [25 * HOUR, 3 * HOUR],
   /** الموديل مايتحسبش أكتر من مرة كل كده (إلا لو جولة جديدة اتضافت) */
   modelMinGap: 20 * MIN,
+  /** سحب الماتشات اللايف (fixtures?event = ملف صغير) وقت الماتشات */
+  livePoll: 2 * MIN,
 } as const;
 
 const since = (s: EngineState, j: JobName, now: number) => now - (s.lastRun[j] ?? 0);
@@ -181,6 +201,27 @@ export function brainDue(s: EngineState, now: number): Job | null {
   return null;
 }
 
+/** آخر ديدلاين عدّى */
+export function lastDeadline(s: EngineState, now: number) {
+  return s.deadlines.filter((d) => d.at <= now).sort((a, b) => b.at - a.at)[0];
+}
+
+/** اللايف: سحب الماتشات وقت اللعب، وحساب يوم خلص، والمنافسين بعد الديدلاين */
+export function liveDue(s: EngineState, now: number): Job | null {
+  const l = s.live ?? EMPTY_LIVE;
+  if (l.dayPending) return { name: 'matchday', reason: l.dayPending };
+  if (s.currentGw !== null && inMatchWindow(s, now) && now - l.pollAt >= INTERVALS.livePoll) return { name: 'live', reason: `GW${s.currentGw}` };
+  return null;
+}
+
+export function rivalsDue(s: EngineState, now: number): Job | null {
+  const l = s.live ?? EMPTY_LIVE;
+  const d = lastDeadline(s, now);
+  if (!d || now < d.at + INTERVALS.teamsAfterDeadline) return null;
+  if (l.gw !== d.gw || !l.rivalsDone) return { name: 'rivals', reason: `GW${d.gw}`, arg: { gw: d.gw } };
+  return null;
+}
+
 /** الشغلانة الجاية، أو null لو مفيش حاجة (التشغيلة تطلع على طول) */
 export function pickJob(s: EngineState, now: number, outboxDue: boolean): Job | null {
   if (outboxDue) return { name: 'deliver', reason: 'outbox' };
@@ -211,8 +252,14 @@ export function pickJob(s: EngineState, now: number, outboxDue: boolean): Job | 
   if (s.currentGw !== null && since(s, 'eventStatus', now) >= (inMatchWindow(s, now) ? INTERVALS.eventStatusMatches : INTERVALS.eventStatusNormal))
     return { name: 'eventStatus', reason: inMatchWindow(s, now) ? 'match window' : 'interval' };
 
+  const lv = liveDue(s, now);
+  if (lv) return lv;
+
   const t = teamDue(s, now);
   if (t) return t;
+
+  const rv = rivalsDue(s, now);
+  if (rv) return rv;
 
   if (since(s, 'fixtures', now) >= INTERVALS.fixtures || !(s.brain ?? EMPTY_BRAIN).fixturesAt) return { name: 'fixtures', reason: 'interval' };
   return brainDue(s, now);
@@ -233,6 +280,12 @@ export function nextWake(s: EngineState, now: number, outboxNext: number | null)
   const b = s.brain ?? EMPTY_BRAIN;
   c.push(b.allPlayersAt + INTERVALS.allPlayers, b.modelAt + INTERVALS.modelMinGap);
   if (d) for (const before of INTERVALS.allPlayersBeforeReminders) c.push(d.at - before);
+  // شغل العقل المستني (زي history جولة ورا جولة): نصحى بعد دقيقة، شغلانة واحدة في كل مرة (D12)
+  if (brainDue(s, now) || rivalsDue(s, now) || s.live?.dayPending) c.push(now + MIN);
+  const ld = lastDeadline(s, now);
+  if (ld) c.push(ld.at + INTERVALS.teamsAfterDeadline);
+  if (d) c.push(d.at + INTERVALS.teamsAfterDeadline);
+  for (const w of s.matchWindows) c.push(w.start, Math.max(w.start, (s.live?.pollAt ?? 0) + INTERVALS.livePoll));
   const future = c.filter((x) => x > now);
   return future.length ? Math.min(...future) : now + 15 * MIN;
 }

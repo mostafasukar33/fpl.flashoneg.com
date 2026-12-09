@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_BRAIN, EMPTY_STATE, INTERVALS, nextWake, pickJob, type EngineState } from '../src/engine/schedule';
+import { EMPTY_BRAIN, EMPTY_LIVE, EMPTY_STATE, INTERVALS, nextWake, pickJob, type EngineState } from '../src/engine/schedule';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -13,6 +13,8 @@ const base = (o: Partial<EngineState> = {}): EngineState => ({
   currentGw: 14,
   // الموديل والخطط "طازة" في اختبارات المرحلة 1 (ليها اختبارات لوحدها تحت)
   brain: { ...EMPTY_BRAIN, allPlayersAt: FAR, fixturesAt: FAR, modelAt: FAR, plansAt: { '1': FAR, '7': FAR } },
+  // المنافسين اتحملوا (ليهم اختبارات لوحدهم تحت)
+  live: { ...EMPTY_LIVE, gw: 15, rivalsDone: true },
   ...o,
 });
 
@@ -117,6 +119,8 @@ describe('brain jobs (phase 2): players → history → model → plans', () => 
     expect(pickJob(s, now, false)).toMatchObject({ name: 'history', arg: { gw: 1 } });
     s.brain.featuresGw = 13;
     expect(pickJob(s, now, false)).toMatchObject({ name: 'history', arg: { gw: 14 } });
+    // شغل مستني ← الـ alarm بعد دقيقة، مش بعد ربع ساعة
+    expect(nextWake(s, now, null)).toBe(now + 60_000);
   });
   it('then the model, then a plan for each team; nothing more until inputs change', () => {
     const s = base();
@@ -146,5 +150,40 @@ describe('brain jobs (phase 2): players → history → model → plans', () => 
     const t = dl - 25 * 3600_000 + 2 * 60_000;
     expect(pickJob(s, t, false)).toMatchObject({ name: 'allPlayers', reason: 'before reminder (25h)' });
     expect(nextWake({ ...s, brain: { ...s.brain, allPlayersAt: t } }, t, null)).toBeLessThanOrEqual(dl - 24 * 3600_000);
+  });
+});
+
+describe('live and league (phase 3)', () => {
+  const after = DL15 + INTERVALS.teamsAfterDeadline + MIN;
+  const fresh = (now: number): EngineState =>
+    base({ lastRun: { bootstrap: now, eventStatus: now, fixtures: now }, teams: [{ id: 7, updatedAt: now }], currentGw: 15, live: { ...EMPTY_LIVE } });
+  it('rivals start 45 minutes after the deadline (after our own team refresh), then repeat until done', () => {
+    const s = fresh(after);
+    expect(pickJob(s, DL15 + 10 * MIN, false)).toBeNull();
+    expect(pickJob(s, after, false)).toMatchObject({ name: 'rivals', arg: { gw: 15 } });
+    s.live = { ...EMPTY_LIVE, gw: 15, rivalsDone: false };
+    expect(pickJob(s, after, false)?.name).toBe('rivals');
+    expect(nextWake(s, after, null)).toBe(after + MIN);
+    s.live.rivalsDone = true;
+    expect(pickJob(s, after, false)).toBeNull();
+  });
+  it('polls live fixtures every 2 minutes during a match window only', () => {
+    const ko = DL15 + 90 * MIN;
+    const s = fresh(ko);
+    s.live = { ...EMPTY_LIVE, gw: 15, rivalsDone: true };
+    s.matchWindows = [{ start: ko, end: ko + 150 * MIN }];
+    s.lastRun.eventStatus = ko + 10 * MIN;
+    expect(pickJob(s, ko + 10 * MIN, false)).toMatchObject({ name: 'live', reason: 'GW15' });
+    s.live.pollAt = ko + 10 * MIN;
+    expect(pickJob(s, ko + 11 * MIN, false)).toBeNull();
+    expect(nextWake(s, ko + 11 * MIN, null)).toBe(ko + 12 * MIN);
+    s.lastRun.eventStatus = ko + 12 * MIN;
+    expect(pickJob(s, ko + 12 * MIN, false)?.name).toBe('live');
+    expect(pickJob(s, ko + 200 * MIN, false)?.name).not.toBe('live');
+  });
+  it('a finished matchday is computed in its own run', () => {
+    const s = fresh(after);
+    s.live = { ...EMPTY_LIVE, gw: 15, rivalsDone: true, dayPending: '2026-12-12' };
+    expect(pickJob(s, after, false)).toMatchObject({ name: 'matchday', reason: '2026-12-12' });
   });
 });

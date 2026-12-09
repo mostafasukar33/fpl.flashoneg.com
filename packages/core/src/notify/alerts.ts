@@ -8,6 +8,8 @@ import type { PlayerSlim, ScoutRisk } from '../fpl/types';
 import { cairoTime } from './quiet';
 import type { AlertType } from './settings';
 import type { PlanSummary } from '../plan/build';
+import type { LeagueInsight, MatchEvent, PlanReview } from '../live/league';
+import type { TeamLive } from '../live/live';
 
 export interface Alert {
   type: AlertType;
@@ -35,6 +37,9 @@ export const TAGS: Record<AlertType | 'batch', string> = {
   price: 'fpl-price',
   risk: 'fpl-risk',
   report: 'fpl-report',
+  rivals: 'fpl-rivals',
+  live: 'fpl-live',
+  matchday: 'fpl-matchday',
   system: 'fpl-system',
   test: 'fpl-test',
   batch: 'fpl-batch',
@@ -330,7 +335,7 @@ export function buildDeadlineAlert(
 /** سطر الخطة: التبديلات أو التخزين */
 export function planLine(p: PlanSummary): string {
   if (!p.moves.length) return '💾 خزّن التبديلة';
-  const mv = p.moves.map((m) => `${m.outName} ← ${m.inName}`).join('، ');
+  const mv = p.moves.map((m) => `${m.inName} مكان ${m.outName}`).join('، ');
   return `🔁 ${mv}${p.hits ? ` (-${p.hits * 4})` : ''} · +${p.gain} على 6 جولات`;
 }
 
@@ -401,6 +406,127 @@ export function buildReportAlert(
     detail: [`نقطك ${team.eventPoints} والمتوسط ${average}.`, rankText, leagueText, ...decisions].filter(Boolean).join('\n'),
     url: '/inbox',
     urgency: 'normal',
+  };
+}
+
+// ───────────── 12) المنافسين بعد الديدلاين ─────────────
+
+const CHIP_SHORT: Record<string, string> = { wildcard: 'وايلد كارد', freehit: 'فري هيت', bboost: 'بنش بوست', '3xc': 'تريبل كابتن' };
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+export function buildRivalsAlert(
+  gw: number,
+  league: { id: number; name: string },
+  ins: LeagueInsight,
+  myCaptain: number | null,
+  name: (id: number) => string,
+  review?: PlanReview | null,
+): Alert {
+  const caps = ins.captains.slice(0, 3).map((c) => `${name(c.id)} ${pct(c.pct)}`).join('، ');
+  const mineShare = myCaptain ? ins.captains.find((c) => c.id === myCaptain)?.pct ?? 0 : null;
+  const capLine =
+    mineShare === null ? '' : mineShare >= 0.5 ? `كابتنك ${name(myCaptain!)} زي ${pct(mineShare)} منهم` : `كابتنك ${name(myCaptain!)} مختلف: ${pct(mineShare)} بس معاك`;
+  const chips = ins.chips.map((c) => `${CHIP_SHORT[c.chip] ?? c.chip} ×${c.n}`).join('، ');
+  const threats = ins.threats.slice(0, 3).map((t) => `${name(t.id)} (${pct(t.eo)})`).join('، ');
+  const diffs = ins.differentials.slice(0, 3).map((t) => name(t.id)).join('، ');
+  const lines = [
+    `🧢 الكباتن: ${caps}`,
+    capLine,
+    chips ? `🎟️ شيبس الجولة: ${chips}` : '🎟️ محدش لعب شيب الجولة دي',
+  ].filter(Boolean);
+  const detail = [
+    ...lines,
+    threats ? `⚠️ عندهم ومش عندك: ${threats}` : '',
+    diffs ? `💎 عندك وقليل عندهم: ${diffs}` : '',
+    review ? `\n${reviewLine(review)}` : '',
+  ].filter(Boolean);
+  return {
+    type: 'rivals',
+    key: `rivals:${gw}:${league.id}`,
+    title: `👀 ${league.name}: الجولة ${gw}`,
+    body: lines.join('\n'),
+    detail: detail.join('\n'),
+    url: `/league?id=${league.id}`,
+    urgency: 'low',
+  };
+}
+
+/** سطر مراجعة الخطة بعد الديدلاين */
+export function reviewLine(r: PlanReview): string {
+  if (r.followed) return '✅ نفّذت الخطة زي ما هي';
+  const parts: string[] = [];
+  const done = r.moves.filter((m) => m.done).length;
+  if (r.moves.length) parts.push(`نفّذت ${done} من ${r.moves.length} تبديلات`);
+  if (r.extra.length) parts.push(`وعملت ${r.extra.length} برّه الخطة`);
+  parts.push(r.captain.ok ? 'والكابتن زي الخطة ✓' : `والكابتن ${r.captain.actualName ?? '-'} بدل ${r.captain.plannedName ?? '-'}`);
+  if (!r.chip.ok) parts.push(r.chip.planned ? `والشيب ${CHIP_SHORT[r.chip.planned]} مااتلعبش` : `ولعبت ${CHIP_SHORT[r.chip.actual!] ?? r.chip.actual}`);
+  return `📋 ${parts.join(' ')}`;
+}
+
+// ───────────── 10) نهاية يوم الماتشات ─────────────
+
+export function buildMatchdayAlert(
+  gw: number,
+  day: string,
+  me: TeamLive,
+  name: (id: number) => string,
+  leagues: { id: number; name: string; rank: number; startRank: number; size: number }[],
+  final: boolean,
+): Alert {
+  const best = me.players.filter((p) => p.mult > 0).sort((a, b) => b.points * b.mult - a.points * a.mult)[0];
+  const cap = me.players.find((p) => p.id === me.captainUsed);
+  const left = me.toPlay + me.playing;
+  const lg = leagues
+    .map((l) => `${l.name}: ${l.rank}${l.rank !== l.startRank ? ` (${l.rank < l.startRank ? '⬆️' : '⬇️'} من ${l.startRank})` : ''}`)
+    .join(' · ');
+  const body = [
+    cap ? `الكابتن ${name(cap.id)}: ${cap.points * cap.mult}` : '',
+    best && best.id !== cap?.id ? `أحسن لاعب: ${name(best.id)} (${best.points * best.mult})` : '',
+    left ? `فاضل ${left} ${left === 1 ? 'لاعب' : 'لعيبة'}` : 'كل لعيبتك خلصوا',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return {
+    type: 'matchday',
+    key: `matchday:${gw}:${day}`,
+    title: `⚽ لحد دلوقتي: ${me.total} نقطة في الجولة ${gw}${me.provisional && !final ? ` (منهم ${me.provisional} بونص مبدئي)` : ''}`,
+    body: [body, lg].filter(Boolean).join('\n'),
+    detail: [body, lg, me.autoSubs.length ? `🔁 تبديلات أوتوماتيك: ${me.autoSubs.map((s) => `${name(s.in)} مكان ${name(s.out)}`).join('، ')}` : '']
+      .filter(Boolean)
+      .join('\n'),
+    url: '/live',
+    urgency: 'normal',
+  };
+}
+
+// ───────────── 9) لايف ─────────────
+
+const EVENT_AR: Record<string, string> = {
+  goals_scored: '⚽ جول',
+  assists: '🅰️ أسيست',
+  own_goals: '😬 جول في نفسه',
+  penalties_saved: '🧤 صد بلنتي',
+  penalties_missed: '❌ ضيّع بلنتي',
+  red_cards: '🟥 كارت أحمر',
+  bonus: '⭐ بونص مبدئي',
+};
+
+/** أحداث لعيبتك في التشغيلة دي في إشعار واحد */
+export function buildLiveAlert(gw: number, events: (MatchEvent & { mult: number })[], name: (id: number) => string): Alert | null {
+  if (!events.length) return null;
+  const lines = events.map((e) => {
+    const cap = e.mult >= 2 ? ' (الكابتن)' : e.mult === 0 ? ' (بنش)' : '';
+    const what = e.stat === 'bonus' ? `${EVENT_AR.bonus} +${e.value}` : EVENT_AR[e.stat];
+    return `${what}: ${name(e.element)}${cap}`;
+  });
+  return {
+    type: 'live',
+    key: `live:${gw}:${shortHash(events.map((e) => e.key).join('|'))}`,
+    title: lines.length === 1 ? lines[0]! : `${lines[0]} و${lines.length - 1} أحداث تانية`,
+    body: lines.join('\n'),
+    url: '/live',
+    urgency: 'normal',
+    expiresAt: Date.now() + 3 * 3600_000,
   };
 }
 

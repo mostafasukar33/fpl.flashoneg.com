@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { CHIP_AR, money, planLine, POS_AR, STATUS_AR, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
+import { CHIP_AR, money, planLine, reviewLine, type PlanReview, POS_AR, STATUS_AR, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
 import { ApiError, cachedGet, peekCache, setToken, type Cached } from '../api';
 import { navigate } from '../router';
 import type { TeamView } from '../types';
@@ -26,6 +26,31 @@ function PlanCard() {
       <p class="mt-1 text-xs text-mute">
         المتوقع الجولة دي {p.nextPoints} نقطة{p.source === 'device' ? ' · الخطة اللي اخترتها' : ''}
       </p>
+    </Card>
+  );
+}
+
+function ReviewCard(p: { r: PlanReview }) {
+  const r = p.r;
+  return (
+    <Card title={`مراجعة الجولة ${r.gw}`} action={<button class="min-h-11 px-1 text-sm text-brand" onClick={() => navigate('/live')}>لايف ←</button>}>
+      <p class="text-sm">{reviewLine(r)}</p>
+      {!r.followed && (
+        <ul class="mt-2 space-y-1 text-sm">
+          {r.moves.map((m) => (
+            <li key={m.in}>
+              {m.done ? '✅' : '⬜'} <bdi>{m.inName}</bdi> مكان <bdi>{m.outName}</bdi>
+            </li>
+          ))}
+          {r.extra.map((x) => (
+            <li key={x.in}>➕ <bdi>{x.name}</bdi> (برّه الخطة)</li>
+          ))}
+          <li>
+            {r.captain.ok ? '✅' : '⚠️'} الكابتن <bdi>{r.captain.actualName ?? '-'}</bdi>
+            {!r.captain.ok && <> (الخطة: <bdi>{r.captain.plannedName}</bdi>)</>}
+          </li>
+        </ul>
+      )}
     </Card>
   );
 }
@@ -207,6 +232,7 @@ export function Home() {
 
       {v.next && <Countdown gw={v.next.id} at={v.next.deadline_time} />}
 
+      {v.review && <ReviewCard r={v.review} />}
       <PlanCard />
 
       <Card title="تنبيهات فريقي" id="alerts">

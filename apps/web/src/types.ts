@@ -1,4 +1,4 @@
-import type { DeviceSettings, EventInfo, PlayerSlim, TeamIssue, TeamSummary } from '@fpl/core';
+import type { DeviceSettings, EventInfo, PlanReview, PlayerSlim, TeamIssue, TeamSummary } from '@fpl/core';
 
 export interface TeamView {
   pending?: boolean;
@@ -12,6 +12,7 @@ export interface TeamView {
   current: EventInfo | null;
   priceDeadline: string | null;
   dataAt: { boot: number | null; team: number | null };
+  review?: PlanReview | null;
 }
 
 export interface SettingsView {

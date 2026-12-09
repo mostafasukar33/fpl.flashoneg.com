@@ -11,21 +11,26 @@ import { Status } from './screens/Status';
 import { Plan } from './screens/Plan';
 import { Planner } from './screens/Planner';
 import { Model } from './screens/Model';
+import { Live } from './screens/Live';
+import { League } from './screens/League';
+import { More } from './screens/More';
 
 const TABS = [
   { path: '/', label: 'الرئيسية', icon: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z' },
   { path: '/plan', label: 'الخطة', icon: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9' },
-  { path: '/planner', label: 'المخطط', icon: 'M3 6h18M3 12h18M3 18h18M8 3v18' },
-  { path: '/inbox', label: 'الإشعارات', icon: 'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0' },
-  { path: '/settings', label: 'الإعدادات', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z' },
+  { path: '/live', label: 'لايف', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2' },
+  { path: '/league', label: 'الدوري', icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3' },
+  { path: '/more', label: 'المزيد', icon: 'M5 12h.01M12 12h.01M19 12h.01' },
 ];
+/** الشاشات اللي جوه "المزيد": التاب بتاعها يفضل منوّر */
+const MORE = ['/more', '/inbox', '/planner', '/model', '/settings', '/status'];
 
 function TabBar(p: { path: string; unread: number }) {
   return (
     <nav class="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/95 backdrop-blur">
       <ul class="mx-auto flex max-w-lg">
         {TABS.map((t) => {
-          const on = p.path === t.path;
+          const on = p.path === t.path || (t.path === '/more' && MORE.includes(p.path));
           return (
             <li class="flex-1" key={t.path}>
               <a
@@ -40,7 +45,7 @@ function TabBar(p: { path: string; unread: number }) {
                   <path d={t.icon} />
                 </svg>
                 {t.label}
-                {t.path === '/inbox' && p.unread > 0 && (
+                {t.path === '/more' && p.unread > 0 && (
                   <span class="absolute top-1.5 start-[calc(50%+6px)] min-w-5 rounded-full bg-bad px-1 text-center text-[11px] leading-5 text-white">{p.unread}</span>
                 )}
               </a>
@@ -135,6 +140,9 @@ function App() {
   else if (path === '/plan') screen = <Plan />;
   else if (path === '/planner') screen = <Planner />;
   else if (path === '/model') screen = <Model />;
+  else if (path === '/live') screen = <Live />;
+  else if (path === '/league') screen = <League key={search} />;
+  else if (path === '/more') screen = <More unread={unread} />;
   else screen = <Home key={tick} />;
 
   const showTabs = authed && path !== '/onboarding';

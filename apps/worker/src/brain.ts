@@ -1,5 +1,21 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  buildLive,
+  buildLiveAlert,
+  buildMatchdayAlert,
+  buildRivalsAlert,
+  finishedMatchdays,
+  leagueInsight,
+  leagueLive,
+  matchEvents,
+  packPicks,
+  reviewPlan,
+  teamLive,
+  unpackPicks,
+  type LiveElementRaw,
+  type LiveFixtureRaw,
+  type PickRow,
+  type Rival,
   addGameweek,
   buildPlanChangeAlert,
   extractGameweek,
@@ -47,11 +63,11 @@ import {
 import { VAPID_SUBJECT, type Env } from './env';
 import { FplError, fplJson, fplText } from './fpl';
 import { compactPlayers, expandPlayers, planPlayersFromResult, runModel, type AllPlayers, type ModelResult } from './model';
-import { EMPTY_BRAIN, EMPTY_STATE, INTERVALS, nextWake, pickJob, type EngineState, type Job } from './engine/schedule';
+import { EMPTY_BRAIN, EMPTY_LIVE, EMPTY_STATE, INTERVALS, lastDeadline, nextWake, pickJob, type EngineState, type Job } from './engine/schedule';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-export const VERSION = 'phase2-2026-12-09';
+export const VERSION = 'phase3-2026-12-09';
 
 export interface ApiResult {
   status: number;
@@ -135,6 +151,9 @@ export class Brain extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS gw_rows (gw INTEGER PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS plans (team_id INTEGER PRIMARY KEY, gw INTEGER NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL,
         device_gw INTEGER, device_data TEXT, device_at INTEGER);
+      CREATE TABLE IF NOT EXISTS rival_entries (gw INTEGER NOT NULL, entry INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (gw, entry));
+      CREATE TABLE IF NOT EXISTS league_members (gw INTEGER NOT NULL, league_id INTEGER NOT NULL, entry INTEGER NOT NULL, name TEXT NOT NULL,
+        player TEXT NOT NULL, rank INTEGER NOT NULL, PRIMARY KEY (gw, league_id, entry));
       CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, job TEXT NOT NULL, reason TEXT, ok INTEGER NOT NULL,
         ms INTEGER NOT NULL, note TEXT);
     `);
@@ -167,6 +186,7 @@ export class Brain extends DurableObject<Env> {
   private state(): EngineState {
     const st = { ...EMPTY_STATE, ...(this.getMeta<EngineState>('engine') ?? {}) };
     st.brain = { ...EMPTY_BRAIN, ...(st.brain ?? {}) };
+    st.live = { ...EMPTY_LIVE, ...(st.live ?? {}) };
     return st;
   }
 
@@ -318,6 +338,8 @@ export class Brain extends DurableObject<Env> {
         return this.planPut(dev, body);
       case 'dataset':
         return this.datasetView();
+      case 'league':
+        return this.leagueView(dev, Number(body?.id));
       case 'device.delete':
         this.sql.exec('DELETE FROM devices WHERE id = ?', dev.id);
         this.sql.exec('DELETE FROM inbox WHERE device_id = ?', dev.id);
@@ -575,6 +597,7 @@ export class Brain extends DurableObject<Env> {
         current: boot.events.find((e) => e.is_current) ?? null,
         priceDeadline: boot.priceChangeDeadlines.find((d) => Date.parse(d) > Date.now()) ?? null,
         dataAt: { boot: st.lastRun.bootstrap ?? null, team: this.teamRaw(team.teamId)?.updatedAt ?? null },
+        review: this.reviewFor(team),
       },
     };
   }
@@ -695,6 +718,19 @@ export class Brain extends DurableObject<Env> {
       st.brain.modelAt = now;
     } else if (job.name === 'plan' && job.arg?.teamId) {
       st.brain.plansAt[String(job.arg.teamId)] = now;
+    } else if (job.name === 'live') {
+      st.live.pollAt = now;
+    } else if (job.name === 'matchday') {
+      // مرة واحدة بس: لو فشل بنعدّي اليوم
+      if (st.live.dayPending) st.live.daysDone.push(st.live.dayPending);
+      st.live.dayPending = null;
+    } else if (job.name === 'rivals') {
+      const k = `rivals:tries:${job.arg?.gw}`;
+      st.done[k] = (st.done[k] ?? 0) + 1;
+      if (st.done[k]! >= 8) {
+        st.live.gw = job.arg?.gw ?? st.live.gw;
+        st.live.rivalsDone = true;
+      }
     } else {
       st.lastRun[job.name] = now;
     }
@@ -736,6 +772,12 @@ export class Brain extends DurableObject<Env> {
         return this.jobModel(now);
       case 'plan':
         return this.jobPlan(job.arg!.teamId!, now);
+      case 'rivals':
+        return this.jobRivals(job.arg!.gw!, now);
+      case 'live':
+        return this.jobLive(now);
+      case 'matchday':
+        return this.jobMatchday(now);
     }
   }
 
@@ -807,6 +849,10 @@ export class Brain extends DurableObject<Env> {
     const history = await fplJson<EntryHistory>(`entry/${teamId}/history/`);
     const transfers = await fplJson<TransferRecord[]>(`entry/${teamId}/transfers/`);
     const picks = entry.current_event ? await fplJson<EntryPicks>(`entry/${teamId}/event/${entry.current_event}/picks/`) : null;
+    // تشكيلة الجولة اللي فاتت (عشان مراجعة التبديلات بعد الديدلاين)
+    const old = this.teamRaw(teamId)?.picks;
+    if (old && picks && old.entry_history.event !== picks.entry_history.event)
+      this.setMeta(`prevsquad:${teamId}:${picks.entry_history.event}`, old.picks.map((p) => p.element));
     const slimEntry = { ...entry, leagues: { classic: entry.leagues.classic } };
     this.sql.exec(
       `INSERT INTO teams (team_id, entry, history, transfers, picks, updated_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -1038,6 +1084,8 @@ export class Brain extends DurableObject<Env> {
     // إشعار 5: بس في آخر 3 أيام قبل الديدلاين، ولو الخطة اتغيرت فعلًا
     let n = 0;
     const dl = st0.deadlines.find((d) => d.gw === plan.gw);
+    // سجل الخطة للمراجعة بعد الديدلاين (خطة الجهاز لو موجودة بتكسب)
+    if (dl && dl.at > now && !this.getMetaRaw(`planlog:${teamId}:${plan.gw}:device`)) this.setMeta(`planlog:${teamId}:${plan.gw}`, plan);
     if (dl && dl.at - now <= 72 * HOUR && dl.at > now) {
       const reason = prevPlan ? this.planChangeReason(prevPlan, plan, pp) : undefined;
       const alert = buildPlanChangeAlert(prevPlan, plan, dl.at, reason);
@@ -1122,10 +1170,274 @@ export class Brain extends DurableObject<Env> {
       at: new Date().toISOString(),
     };
     const now = Date.now();
+    const dl = this.state().deadlines.find((d) => d.gw === clean.gw);
+    if (dl && dl.at > now) {
+      this.setMeta(`planlog:${dev.s.teamId}:${clean.gw}`, clean);
+      this.setMeta(`planlog:${dev.s.teamId}:${clean.gw}:device`, 1);
+    }
     const exists = this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM plans WHERE team_id = ?', dev.s.teamId).one().n;
     if (exists) this.sql.exec('UPDATE plans SET device_gw = ?, device_data = ?, device_at = ? WHERE team_id = ?', clean.gw, JSON.stringify(clean), now, dev.s.teamId);
     else this.sql.exec('INSERT INTO plans (team_id, gw, data, at, device_gw, device_data, device_at) VALUES (?, ?, ?, ?, ?, ?, ?)', dev.s.teamId, clean.gw, JSON.stringify(clean), 0, clean.gw, JSON.stringify(clean), now);
     return { status: 200, body: { ok: true, plan: clean } };
+  }
+
+  // ───────────────────────── اللايف والدوري (المرحلة 3) ─────────────────────────
+
+  /** مراجعة خطة الجولة بعد الديدلاين */
+  private reviewFor(team: TeamSummary) {
+    const dl = this.state().deadlines.find((d) => d.gw === team.event);
+    const passed = dl ? dl.at <= Date.now() : true;
+    if (!passed) return null;
+    const plan = this.getMeta<PlanSummary>(`planlog:${team.teamId}:${team.event}`);
+    if (!plan) return null;
+    return reviewPlan(plan, team, this.getMeta<number[]>(`prevsquad:${team.teamId}:${team.event}`));
+  }
+
+  /** الدوريات المتابعة لكل الأجهزة (الصغيرة بس: ≤ 100 عضو) */
+  private followedLeagues(): Map<number, { id: number; name: string; size: number | null }> {
+    const out = new Map<number, { id: number; name: string; size: number | null }>();
+    for (const d of this.devices()) {
+      const team = d.s.teamId ? this.teamSummary(d.s.teamId, d.s) : null;
+      if (!team) continue;
+      const ids = d.s.leagues.length ? d.s.leagues : team.leagues.filter((l) => (l.size ?? 0) <= 100).map((l) => l.id);
+      for (const l of team.leagues) if (ids.includes(l.id)) out.set(l.id, { id: l.id, name: l.name, size: l.size });
+    }
+    return out;
+  }
+
+  private rivals(gw: number, leagueId: number): Rival[] {
+    return this.sql
+      .exec<{ entry: number; name: string; player: string; rank: number; data: string | null }>(
+        `SELECT m.entry, m.name, m.player, m.rank, e.data FROM league_members m LEFT JOIN rival_entries e ON e.gw = m.gw AND e.entry = m.entry
+         WHERE m.gw = ? AND m.league_id = ? ORDER BY m.rank`,
+        gw,
+        leagueId,
+      )
+      .toArray()
+      .filter((r) => r.data)
+      .map((r) => {
+        const e = JSON.parse(r.data!) as { picks: PickRow[]; chip: string | null; hits: number; transfers: number; prevTotal: number; chipsUsed: { name: string; event: number }[] };
+        return { entry: r.entry, name: r.name, player: r.player, rank: r.rank, prevTotal: e.prevTotal, picks: unpackPicks(e.picks), chip: e.chip, hits: e.hits, transfers: e.transfers, chipsUsed: e.chipsUsed };
+      });
+  }
+
+  /** أعضاء الدوري وتشكيلاتهم في الجولة دي (الموبايل بيحسب اللايف) */
+  private leagueView(dev: DeviceRow & { s: DeviceSettings }, leagueId: number): ApiResult {
+    if (!Number.isInteger(leagueId) || leagueId < 1) return { status: 400, body: { error: 'bad_league' } };
+    const team = this.teamSummary(dev.s.teamId, dev.s);
+    const league = team?.leagues.find((l) => l.id === leagueId);
+    if (!team || !league) return { status: 404, body: { error: 'not_your_league' } };
+    const st = this.state();
+    const gw = st.live.gw;
+    const rivals = gw ? this.rivals(gw, leagueId) : [];
+    return { status: 200, body: { gw, league, ready: rivals.length > 0, done: st.live.rivalsDone, rivals: rivals.map((r) => ({ ...r, picks: packPicks(r.picks) })) } };
+  }
+
+  /**
+   * بعد الديدلاين بـ 45 دقيقة: نحمّل أعضاء كل دوري متابَع وتشكيلاتهم، على دفعات صغيرة (كل دفعة تشغيلة).
+   * لما كله يخلص: إشعار 12 (المنافسين) + مراجعة الخطة.
+   */
+  private async jobRivals(gw: number, now: number): Promise<string> {
+    let st = this.state();
+    if (st.live.gw !== gw) {
+      st.live = { ...EMPTY_LIVE, gw, daysDone: st.live.daysDone };
+      this.setMeta('engine', st);
+      this.sql.exec('DELETE FROM league_members WHERE gw < ?', gw - 1);
+      this.sql.exec('DELETE FROM rival_entries WHERE gw < ?', gw - 1);
+    }
+    const leagues = [...this.followedLeagues().values()];
+    // 1) أعضاء دوري لسه متحملش (صفحتين بالكتير = 100 عضو)
+    for (const l of leagues) {
+      const have = this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM league_members WHERE gw = ? AND league_id = ?', gw, l.id).one().n;
+      if (have) continue;
+      let page = 1;
+      let added = 0;
+      for (; page <= 2; page++) {
+        const r = await fplJson<{ standings: { has_next: boolean; results: { entry: number; entry_name: string; player_name: string; rank: number; last_rank: number }[] } }>(
+          `leagues-classic/${l.id}/standings/?page_standings=${page}`,
+        );
+        for (const m of r.standings.results) {
+          this.sql.exec(
+            'INSERT OR REPLACE INTO league_members (gw, league_id, entry, name, player, rank) VALUES (?, ?, ?, ?, ?, ?)',
+            gw,
+            l.id,
+            m.entry,
+            m.entry_name.slice(0, 40),
+            m.player_name.slice(0, 40),
+            m.rank,
+          );
+          added++;
+        }
+        if (!r.standings.has_next) break;
+      }
+      return `GW${gw} league ${l.id}: ${added} members`;
+    }
+    // 2) تشكيلات الأعضاء: 6 في كل تشغيلة (12 طلب)
+    const pending = this.sql
+      .exec<{ entry: number }>(
+        `SELECT DISTINCT m.entry FROM league_members m LEFT JOIN rival_entries e ON e.gw = m.gw AND e.entry = m.entry WHERE m.gw = ? AND e.entry IS NULL LIMIT 6`,
+        gw,
+      )
+      .toArray()
+      .map((r) => r.entry);
+    if (pending.length) {
+      for (const entry of pending) {
+        const picks = await fplJson<EntryPicks>(`entry/${entry}/event/${gw}/picks/`);
+        const hist = await fplJson<EntryHistory>(`entry/${entry}/history/`);
+        const before = hist.current.filter((h) => h.event < gw);
+        const data = {
+          picks: packPicks(picks.picks),
+          chip: picks.active_chip ?? null,
+          hits: picks.entry_history.event_transfers_cost,
+          transfers: hist.current.filter((h) => h.event <= gw).reduce((a, h) => a + (h.event_transfers ?? 0), 0),
+          prevTotal: before.length ? before[before.length - 1]!.total_points : 0,
+          chipsUsed: hist.chips.map((c) => ({ name: c.name, event: c.event })),
+        };
+        this.sql.exec('INSERT OR REPLACE INTO rival_entries (gw, entry, data) VALUES (?, ?, ?)', gw, entry, JSON.stringify(data));
+      }
+      const left = this.sql
+        .exec<{ n: number }>(
+          'SELECT COUNT(DISTINCT m.entry) AS n FROM league_members m LEFT JOIN rival_entries e ON e.gw = m.gw AND e.entry = m.entry WHERE m.gw = ? AND e.entry IS NULL',
+          gw,
+        )
+        .one().n;
+      return `GW${gw}: ${pending.length} rivals, ${left} left`;
+    }
+    // 3) كله خلص: إشعار 12 (لو لسه في نفس اليوم بتاع الديدلاين، مش بيانات قديمة)
+    const dl = st.deadlines.find((d) => d.gw === gw);
+    const fresh = !!dl && now - dl.at < 12 * HOUR;
+    let n = 0;
+    if (fresh) {
+      const ap = this.allPlayers();
+      const names = new Map((ap?.rows ?? []).map((r) => [r[0], r[1]]));
+      const name = (id: number) => names.get(id) ?? `#${id}`;
+      const players = this.playersMap();
+      for (const dev of this.devices()) {
+        const team = this.teamSummary(dev.s.teamId, dev.s, players);
+        if (!team || team.event !== gw) continue;
+        const review = this.reviewFor(team);
+        const ids = dev.s.leagues.length ? dev.s.leagues : team.leagues.filter((l) => (l.size ?? 0) <= 100).map((l) => l.id);
+        for (const l of team.leagues.filter((x) => ids.includes(x.id))) {
+          const rv = this.rivals(gw, l.id);
+          if (!rv.length) continue;
+          const me = rv.find((r) => r.entry === team.teamId) ?? null;
+          const others = rv.filter((r) => r.entry !== team.teamId);
+          const ins = leagueInsight(others, me, gw);
+          const cap = team.squad.find((p) => p.isCaptain)?.id ?? null;
+          if (this.enqueue(dev, buildRivalsAlert(gw, l, ins, cap, name, review), now)) n++;
+        }
+      }
+    }
+    st = this.state();
+    st.live.gw = gw;
+    st.live.rivalsDone = true;
+    this.setMeta('engine', st);
+    return `GW${gw}: rivals done, ${n} alerts${fresh ? '' : ' (stale, no alerts)'}`;
+  }
+
+  /** نوع وفريق كل لاعب (من كل اللعيبة) */
+  private playerMeta() {
+    const ap = this.allPlayers();
+    const team = new Map<number, number>();
+    const type = new Map<number, number>();
+    const names = new Map<number, string>();
+    for (const r of ap?.rows ?? []) {
+      team.set(r[0], r[2]);
+      type.set(r[0], r[3]);
+      names.set(r[0], r[1]);
+    }
+    return { team, type, name: (id: number) => names.get(id) ?? `#${id}` };
+  }
+
+  /** وقت الماتشات: fixtures?event (ملف صغير) كل دقيقتين ← أحداث لعيبتك (إشعار 9) + يوم خلص؟ */
+  private async jobLive(now: number): Promise<string> {
+    const st0 = this.state();
+    const gw = st0.currentGw!;
+    const raw = await fplJson<LiveFixtureRaw[]>(`fixtures/?event=${gw}`);
+    const keep = new Set(['goals_scored', 'assists', 'own_goals', 'penalties_saved', 'penalties_missed', 'red_cards', 'bonus', 'bps']);
+    const fx: LiveFixtureRaw[] = raw.map((f) => ({
+      id: f.id,
+      event: f.event,
+      team_h: f.team_h,
+      team_a: f.team_a,
+      team_h_score: f.team_h_score,
+      team_a_score: f.team_a_score,
+      started: f.started,
+      finished: f.finished,
+      finished_provisional: f.finished_provisional,
+      minutes: f.minutes,
+      kickoff_time: f.kickoff_time,
+      stats: (f.stats ?? []).filter((x) => keep.has(x.identifier)),
+    }));
+    this.setMeta(`livefx:${gw}`, fx);
+    const prev = this.getMeta<Record<string, number>>(`livestats:${gw}`);
+    const { events, next } = matchEvents(prev ?? {}, fx);
+    this.setMeta(`livestats:${gw}`, next);
+    const st = this.state();
+    st.live.pollAt = now;
+    const days = finishedMatchdays(fx);
+    let n = 0;
+    if (!prev) {
+      // أول مرة للجولة دي: خط أساس من غير إشعارات قديمة
+      st.live.daysDone = [...new Set([...st.live.daysDone, ...days])].slice(-20);
+    } else {
+      const newDays = days.filter((d) => !st.live.daysDone.includes(d));
+      if (newDays.length) {
+        st.live.dayPending = newDays[newDays.length - 1]!;
+        st.live.daysDone = [...new Set([...st.live.daysDone, ...newDays.slice(0, -1)])].slice(-20);
+      }
+      if (events.length) {
+        const meta = this.playerMeta();
+        for (const dev of this.devices()) {
+          if (!dev.s.notify.live || !dev.s.teamId) continue;
+          const picks = this.teamRaw(dev.s.teamId)?.picks;
+          if (!picks || picks.entry_history.event !== gw) continue;
+          const mult = new Map(picks.picks.map((p) => [p.element, p.multiplier]));
+          const mine = events.filter((e) => mult.has(e.element)).map((e) => ({ ...e, mult: mult.get(e.element)! }));
+          const alert = buildLiveAlert(gw, mine, meta.name);
+          if (alert && this.enqueue(dev, alert, now)) n++;
+        }
+      }
+    }
+    this.setMeta('engine', st);
+    const live = fx.filter((f) => f.started && !f.finished_provisional).length;
+    return `GW${gw}: ${live} live, ${events.length} events${prev ? '' : ' (baseline)'}, ${n} alerts${st.live.dayPending ? ` → matchday ${st.live.dayPending}` : ''}`;
+  }
+
+  /** يوم ماتشات خلص: event/live كامل ← نقطك وترتيبك اللايف في دورياتك (إشعار 10). تشغيلة لوحدها */
+  private async jobMatchday(now: number): Promise<string> {
+    const st0 = this.state();
+    const day = st0.live.dayPending!;
+    const gw = st0.currentGw!;
+    const fx = this.getMeta<LiveFixtureRaw[]>(`livefx:${gw}`) ?? [];
+    const live = await fplJson<{ elements: LiveElementRaw[] }>(`event/${gw}/live/`);
+    const meta = this.playerMeta();
+    const ctx = buildLive(gw, live.elements, fx, meta.team);
+    const typeOf = (id: number) => meta.type.get(id) ?? 3;
+    const players = this.playersMap();
+    let n = 0;
+    for (const dev of this.devices()) {
+      if (!dev.s.notify.matchday || !dev.s.teamId) continue;
+      const team = this.teamSummary(dev.s.teamId, dev.s, players);
+      const picks = this.teamRaw(dev.s.teamId)?.picks;
+      if (!team || !picks || picks.entry_history.event !== gw) continue;
+      const me = teamLive(picks.picks, picks.active_chip ?? null, ctx, typeOf);
+      const ids = dev.s.leagues.length ? dev.s.leagues : team.leagues.filter((l) => (l.size ?? 0) <= 100).map((l) => l.id);
+      const leagues: { id: number; name: string; rank: number; startRank: number; size: number }[] = [];
+      if (st0.live.gw === gw) {
+        for (const l of team.leagues.filter((x) => ids.includes(x.id))) {
+          const rv = this.rivals(gw, l.id);
+          const row = leagueLive(rv, ctx, typeOf).find((r) => r.entry === team.teamId);
+          if (row) leagues.push({ id: l.id, name: l.name, rank: row.rank, startRank: row.startRank, size: rv.length });
+        }
+      }
+      if (this.enqueue(dev, buildMatchdayAlert(gw, day, me, meta.name, leagues, ctx.final), now)) n++;
+    }
+    const st = this.state();
+    st.live.daysDone = [...new Set([...st.live.daysDone, day])].slice(-20);
+    st.live.dayPending = null;
+    this.setMeta('engine', st);
+    return `GW${gw} ${day}: ${n} alerts`;
   }
 
   /** بيانات الـ backtest للموبايل: صفوف كل جولة + ماتشات الفرق + توقعات FPL وتوقعاتنا لكل جولة */

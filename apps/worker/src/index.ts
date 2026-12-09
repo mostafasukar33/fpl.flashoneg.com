@@ -40,6 +40,7 @@ const ROUTES: Record<string, string> = {
   'GET /api/plan': 'plan.get',
   'PUT /api/plan': 'plan.put',
   'GET /api/dataset': 'dataset',
+  'GET /api/league': 'league',
 };
 
 function timingSafeEqual(a: string, b: string): boolean {
@@ -79,7 +80,7 @@ export default {
 
     const op = ROUTES[`${req.method} ${p}`];
     if (!op) return json({ error: 'not_found' }, 404, cors);
-    let body: unknown = null;
+    let body: unknown = req.method === 'GET' ? Object.fromEntries(url.searchParams) : null;
     if (req.method === 'POST' || req.method === 'PUT') {
       const text = await req.text();
       if (text.length > 16_384) return json({ error: 'too_large' }, 413, cors);

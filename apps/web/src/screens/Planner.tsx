@@ -168,7 +168,7 @@ export function Planner() {
             {moves[g]!.map((m, i) => (
               <li key={i} class="flex items-center justify-between gap-2 py-2">
                 <span class="min-w-0 text-sm">
-                  <span class="text-bad"><Name>{pm.get(m.out)?.name ?? ''}</Name></span> ← <span class="text-brand"><Name>{pm.get(m.in)?.name ?? ''}</Name></span>
+                  <span class="text-brand"><Name>{pm.get(m.in)?.name ?? ''}</Name></span> مكان <span class="text-bad"><Name>{pm.get(m.out)?.name ?? ''}</Name></span>
                 </span>
                 <button aria-label="شيل التبديلة" class="grid h-11 w-11 place-items-center rounded-full text-mute" onClick={() => removeMove(g, i)}>
                   ✕
