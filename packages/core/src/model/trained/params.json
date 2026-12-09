@@ -1,6 +1,6 @@
 {
   "version": "phase7-2026-12-09",
-  "trainedAt": "2026-12-09T14:35:30.230Z",
+  "trainedAt": "2026-12-09T14:43:54.519Z",
   "seasons": [
     "2023-24",
     "2024-25"
@@ -50,7 +50,10 @@
     "perMatch": 0.13,
     "weight": 1
   },
-  "market": null,
+  "market": {
+    "weight": 0,
+    "def": 1
+  },
   "range": {
     "lo": 0.2,
     "hi": 0.85,
@@ -58,10 +61,12 @@
   },
   "adopted": [
     "minutes",
-    "pens"
+    "pens",
+    "market"
   ],
   "forcedByOwner": [
     "minutes",
-    "pens"
+    "pens",
+    "market"
   ]
 }
