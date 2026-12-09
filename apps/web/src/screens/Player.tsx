@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
+import { translateNews } from '@fpl/core';
 import { cachedGet } from '../api';
 import { useAnalysis } from '../brain';
 import { getCompare, LEVEL_BG, level, POS_AR, price, quintiles, r1, row, sum, toggleCompare } from '../analysisUi';
@@ -84,7 +85,12 @@ export function Player() {
 
       {a.loading && <Skeleton h="h-64" />}
       {a.error && a.error !== 'pending' && <ErrorBox>{a.error}</ErrorBox>}
-      {r && row.news(r) && <Note kind="warn">{row.news(r)}</Note>}
+      {r && row.news(r) && (
+        <Note kind="warn">
+          {translateNews(row.news(r)) ?? <bdi>{row.news(r)}</bdi>}
+          {translateNews(row.news(r)) && <span class="mt-1 block text-[11px] opacity-70"><bdi>{row.news(r)}</bdi></span>}
+        </Note>
+      )}
 
       {r && xp.length > 0 && (
         <Card title="توقعنا للجولات الجاية">

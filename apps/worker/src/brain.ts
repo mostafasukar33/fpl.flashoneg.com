@@ -351,6 +351,8 @@ export class Brain extends DurableObject<Env> {
         return this.datasetView();
       case 'league':
         return this.leagueView(dev, Number(body?.id));
+      case 'season':
+        return this.seasonView(dev, String(body?.ids ?? ''));
       case 'device.delete':
         this.sql.exec('DELETE FROM devices WHERE id = ?', dev.id);
         this.sql.exec('DELETE FROM inbox WHERE device_id = ?', dev.id);
@@ -1270,6 +1272,32 @@ export class Brain extends DurableObject<Env> {
   }
 
   /** أعضاء الدوري وتشكيلاتهم في الجولة دي (الموبايل بيحسب اللايف) */
+  /** موسمي (المرحلة 5): تاريخ الفريق + متوسط كل جولة + نقط ودقايق اللعيبة اللي الموبايل بيطلبها (من picks كل جولة) */
+  private seasonView(dev: DeviceRow & { s: DeviceSettings }, idsRaw: string): ApiResult {
+    if (!dev.s.teamId) return { status: 200, body: { pending: true } };
+    const raw = this.teamRaw(dev.s.teamId);
+    const boot = this.boot();
+    if (!raw || !boot) return { status: 200, body: { pending: true } };
+    const ids = new Set(idsRaw.split(',').map(Number).filter((x) => Number.isInteger(x) && x > 0 && x < 10000).slice(0, 120));
+    const pts: Record<number, Record<number, [number, number]>> = {};
+    if (ids.size)
+      for (const r of this.sql.exec<{ gw: number; data: string }>('SELECT gw, data FROM gw_rows ORDER BY gw').toArray()) {
+        const m: Record<number, [number, number]> = {};
+        for (const x of JSON.parse(r.data) as { id: number; pts: number; min: number }[]) if (ids.has(x.id)) m[x.id] = [(m[x.id]?.[0] ?? 0) + x.pts, (m[x.id]?.[1] ?? 0) + x.min];
+        pts[r.gw] = m;
+      }
+    return {
+      status: 200,
+      body: {
+        teamId: dev.s.teamId,
+        history: raw.history,
+        events: boot.events.filter((e) => e.finished).map((e) => ({ id: e.id, avg: e.average_entry_score, high: e.highest_score })),
+        totalPlayers: boot.totalPlayers,
+        pts,
+      },
+    };
+  }
+
   private leagueView(dev: DeviceRow & { s: DeviceSettings }, leagueId: number): ApiResult {
     if (!Number.isInteger(leagueId) || leagueId < 1) return { status: 400, body: { error: 'bad_league' } };
     const team = this.teamSummary(dev.s.teamId, dev.s);

@@ -122,7 +122,7 @@ export function Onboarding() {
   return (
     <main class="pt-safe px-4 pb-10">
       <div class="mb-6 mt-4 flex items-center gap-3">
-        <img src="/icons/icon-192.png" alt="" class="h-12 w-12 rounded-xl" />
+        <img src="/icons/icon.svg" alt="" width="48" height="48" class="h-12 w-12 rounded-xl" />
         <div>
           <h1 class="text-xl font-bold">FPL Pro</h1>
           <p class="text-sm text-mute">مساعدك في الفانتازي: الديدلاين والإصابات والأسعار في إشعار</p>
@@ -194,6 +194,7 @@ export function Onboarding() {
                 </span>
               </li>
             </ol>
+            <button type="button" onClick={() => navigate('/install')} class="mb-3 block text-sm text-brand2 underline">الشرح بالصور ‹</button>
             <Note>لو الرقم مااتحفظش لما تفتحه من الأيقونة، اكتبه تاني ({teamId}) وهتكمل على طول.</Note>
           </Card>
           <button class="min-h-11 w-full text-sm text-mute underline" onClick={register}>

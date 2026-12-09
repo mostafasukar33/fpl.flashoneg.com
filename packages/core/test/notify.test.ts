@@ -71,7 +71,7 @@ describe('injury / status alerts (4)', () => {
     const a = detectStatusChanges(prev, cur, [1], 15);
     expect(a).toHaveLength(1);
     expect(a[0]!.title).toBe('🚑 Salah: مشكوك فيه 75%');
-    expect(a[0]!.body).toContain('Knock');
+    expect(a[0]!.body).toContain('خبطة، احتمال يلعب 75%');
     expect(a[0]!.body).toContain('الجولة 15');
     expect(a[0]!.urgency).toBe('high');
   });

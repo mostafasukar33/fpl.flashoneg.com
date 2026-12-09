@@ -41,6 +41,7 @@ const ROUTES: Record<string, string> = {
   'PUT /api/plan': 'plan.put',
   'GET /api/dataset': 'dataset',
   'GET /api/league': 'league',
+  'GET /api/season': 'season',
 };
 
 function timingSafeEqual(a: string, b: string): boolean {

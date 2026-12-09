@@ -191,7 +191,12 @@ export function Settings() {
 
       <Card title="الإشعارات على الجهاز ده">
         {ps === 'needs-install' ? (
-          <Note kind="warn">على الأيفون: نزّل الأبلكيشن على الشاشة الرئيسية وافتحه من الأيقونة عشان تشغّل الإشعارات.</Note>
+          <Note kind="warn">
+            على الأيفون: نزّل الأبلكيشن على الشاشة الرئيسية وافتحه من الأيقونة عشان تشغّل الإشعارات.{' '}
+            <button type="button" onClick={() => navigate('/install')} class="underline">
+              الشرح بالصور
+            </button>
+          </Note>
         ) : ps === 'unsupported' ? (
           <Note kind="warn">المتصفح ده مش بيدعم الإشعارات.</Note>
         ) : (

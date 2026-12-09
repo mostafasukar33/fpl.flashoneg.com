@@ -11,6 +11,10 @@ import type { PlanSummary } from '../plan/build';
 import type { LeagueInsight, MatchEvent, PlanReview } from '../live/league';
 import type { TeamLive } from '../live/live';
 import type { FixtureChange } from '../analysis/analysis';
+import { translateNews } from '../season/season';
+
+/** الخبر بالعربي لو عرفنا نترجمه، وإلا زي ما هو */
+const ar = (news: string | null | undefined) => translateNews(news) ?? news ?? '';
 
 export interface Alert {
   type: AlertType;
@@ -85,7 +89,7 @@ export function detectStatusChanges(
         type: 'injury',
         key,
         title: `✅ ${b.web_name} رجع متاح`,
-        body: `الجولة ${nextGw}${b.news ? ` · ${b.news}` : ''}`,
+        body: `الجولة ${nextGw}${b.news ? ` · ${ar(b.news)}` : ''}`,
         url: '/#team',
         urgency: 'normal',
         playerIds: [id],
@@ -96,8 +100,8 @@ export function detectStatusChanges(
         type: 'injury',
         key,
         title: `🚑 ${b.web_name}: ${st}${chanceText(b)}`,
-        body: `${b.news || 'من غير تفاصيل'} · الجولة ${nextGw}`,
-        detail: `الحالة قبل كده: ${STATUS_AR[a.status] ?? a.status}${chanceText(a)}${a.news ? ` (${a.news})` : ''}`,
+        body: `${ar(b.news) || 'من غير تفاصيل'} · الجولة ${nextGw}`,
+        detail: `الحالة قبل كده: ${STATUS_AR[a.status] ?? a.status}${chanceText(a)}${a.news ? ` (${ar(a.news)})` : ''}`,
         url: '/#team',
         urgency: 'high',
         playerIds: [id],
@@ -231,12 +235,12 @@ export function teamIssues(team: TeamSummary, players: Map<number, PlayerSlim>, 
   for (const sp of team.squad) {
     const p = players.get(sp.id);
     if (!p) continue;
-    if (p.status === 's') out.push({ kind: 'suspended', level: 'high', text: `${p.web_name} موقوف${p.news ? `: ${p.news}` : ''}`, playerId: p.id });
+    if (p.status === 's') out.push({ kind: 'suspended', level: 'high', text: `${p.web_name} موقوف${p.news ? `: ${ar(p.news)}` : ''}`, playerId: p.id });
     else if (isDoubtful(p))
       out.push({
         kind: 'doubt',
         level: p.chance_of_playing_next_round === 0 || p.status === 'u' || p.status === 'i' ? 'high' : 'medium',
-        text: `${p.web_name} ${STATUS_AR[p.status] ?? p.status}${chanceText(p)}${p.news ? `: ${p.news}` : ''}`,
+        text: `${p.web_name} ${STATUS_AR[p.status] ?? p.status}${chanceText(p)}${p.news ? `: ${ar(p.news)}` : ''}`,
         playerId: p.id,
       });
     for (const r of p.scout_risks ?? []) {

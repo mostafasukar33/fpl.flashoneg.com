@@ -5,30 +5,58 @@ import { api, getToken } from './api';
 import { navigate, useRoute } from './router';
 import { Onboarding } from './screens/Onboarding';
 import { Home } from './screens/Home';
-import { Settings } from './screens/Settings';
-import { Inbox } from './screens/Inbox';
-import { Status } from './screens/Status';
 import { Plan } from './screens/Plan';
-import { Planner } from './screens/Planner';
-import { Model } from './screens/Model';
-import { Live } from './screens/Live';
-import { League } from './screens/League';
 import { More } from './screens/More';
 import { Skeleton } from './ui';
 import type { FunctionComponent } from 'preact';
 
-/** صفحات التحليل بتتحمل لما تتفتح بس (الحزمة الأولى تفضل صغيرة) */
+/**
+ * الصفحات التانية بتتحمل لما تتفتح (الحزمة الأولى تفضل صغيرة)، وبعد أول شاشة بتتحمل كلها في الخلفية
+ * عشان الـ service worker يكيّشها وتفتح من غير نت.
+ */
+type Loader = () => Promise<Record<string, FunctionComponent<any>>>;
+const LOADERS: Record<string, Loader> = {
+  Settings: () => import('./screens/Settings'),
+  Inbox: () => import('./screens/Inbox'),
+  Status: () => import('./screens/Status'),
+  Planner: () => import('./screens/Planner'),
+  Model: () => import('./screens/Model'),
+  Live: () => import('./screens/Live'),
+  League: () => import('./screens/League'),
+  Fdr: () => import('./screens/Fdr'),
+  Players: () => import('./screens/Players'),
+  Player: () => import('./screens/Player'),
+  Compare: () => import('./screens/Compare'),
+  Prices: () => import('./screens/Prices'),
+  Season: () => import('./screens/Season'),
+  Install: () => import('./screens/Install'),
+};
 const cache = new Map<string, FunctionComponent<any>>();
-function Lazy(p: { name: string; load: () => Promise<Record<string, FunctionComponent<any>>> }) {
-  const [C, setC] = useState<FunctionComponent<any> | null>(() => cache.get(p.name) ?? null);
+function prefetchAll() {
+  const run = () => Object.values(LOADERS).forEach((l) => l().catch(() => {}));
+  const w = window as any;
+  setTimeout(() => (w.requestIdleCallback ? w.requestIdleCallback(run, { timeout: 5000 }) : run()), 2500);
+}
+function Lazy(p: { name: string; props?: Record<string, unknown>; load?: Loader }) {
+  // الشاشة مربوطة باسمها: لو الاسم اتغير من غير remount (Settings ← Status مثلًا) منعرضش القديمة
+  const [loaded, setLoaded] = useState<{ name: string; C: FunctionComponent<any> } | null>(null);
+  const C = cache.get(p.name) ?? (loaded?.name === p.name ? loaded.C : null);
   useEffect(() => {
-    if (C) return;
-    p.load().then((m) => {
+    if (cache.has(p.name)) return;
+    let alive = true;
+    (p.load ?? LOADERS[p.name]!)().then((m) => {
       cache.set(p.name, m[p.name]!);
-      setC(() => m[p.name]!);
+      if (alive) setLoaded({ name: p.name, C: m[p.name]! });
     });
+    return () => {
+      alive = false;
+    };
   }, [p.name]);
-  return C ? <C /> : <main class="px-4 pt-safe"><Skeleton h="h-96" /></main>;
+  return C ? <C {...(p.props ?? {})} /> : (
+    <main class="px-4 pt-safe">
+      <Skeleton h="h-96" />
+    </main>
+  );
 }
 
 const TABS = [
@@ -39,7 +67,7 @@ const TABS = [
   { path: '/more', label: 'المزيد', icon: 'M5 12h.01M12 12h.01M19 12h.01' },
 ];
 /** الشاشات اللي جوه "المزيد": التاب بتاعها يفضل منوّر */
-const MORE = ['/more', '/inbox', '/planner', '/model', '/settings', '/status', '/fdr', '/players', '/player', '/compare', '/prices'];
+const MORE = ['/more', '/inbox', '/planner', '/model', '/settings', '/status', '/fdr', '/players', '/player', '/compare', '/prices', '/season', '/install'];
 
 function TabBar(p: { path: string; unread: number }) {
   return (
@@ -116,7 +144,7 @@ function App() {
 
   // أول مرة: الـ onboarding
   useEffect(() => {
-    if (!authed && path !== '/onboarding') navigate('/onboarding', true);
+    if (!authed && path !== '/onboarding' && path !== '/install') navigate('/onboarding', true);
   }, [authed, path]);
 
   // الإشعارات: عدد اللي متقريش، والـ badge، ورسايل الـ service worker
@@ -149,21 +177,23 @@ function App() {
   }, [authed, path]);
 
   let screen;
-  if (!authed || path === '/onboarding') screen = <Onboarding />;
-  else if (path === '/settings') screen = <Settings />;
-  else if (path === '/inbox') screen = <Inbox focus={Number(new URLSearchParams(search).get('id')) || null} onRead={setUnread} key={tick} />;
-  else if (path === '/status') screen = <Status />;
+  if (path === '/install') screen = <Lazy name="Install" />;
+  else if (!authed || path === '/onboarding') screen = <Onboarding />;
+  else if (path === '/settings') screen = <Lazy name="Settings" />;
+  else if (path === '/inbox') screen = <Lazy name="Inbox" key={tick} props={{ focus: Number(new URLSearchParams(search).get('id')) || null, onRead: setUnread }} />;
+  else if (path === '/status') screen = <Lazy name="Status" />;
   else if (path === '/plan') screen = <Plan />;
-  else if (path === '/planner') screen = <Planner />;
-  else if (path === '/model') screen = <Model />;
-  else if (path === '/live') screen = <Live />;
-  else if (path === '/league') screen = <League key={search} />;
+  else if (path === '/planner') screen = <Lazy name="Planner" />;
+  else if (path === '/model') screen = <Lazy name="Model" />;
+  else if (path === '/live') screen = <Lazy name="Live" />;
+  else if (path === '/league') screen = <Lazy name="League" key={search} />;
   else if (path === '/more') screen = <More unread={unread} />;
-  else if (path === '/fdr') screen = <Lazy name="Fdr" load={() => import('./screens/Fdr')} />;
-  else if (path === '/players') screen = <Lazy key={search} name="Players" load={() => import('./screens/Players')} />;
-  else if (path === '/player') screen = <Lazy key={search} name="Player" load={() => import('./screens/Player')} />;
-  else if (path === '/compare') screen = <Lazy key={search} name="Compare" load={() => import('./screens/Compare')} />;
-  else if (path === '/prices') screen = <Lazy name="Prices" load={() => import('./screens/Prices')} />;
+  else if (path === '/fdr') screen = <Lazy name="Fdr" />;
+  else if (path === '/players') screen = <Lazy key={search} name="Players" />;
+  else if (path === '/player') screen = <Lazy key={search} name="Player" />;
+  else if (path === '/compare') screen = <Lazy key={search} name="Compare" />;
+  else if (path === '/prices') screen = <Lazy name="Prices" />;
+  else if (path === '/season') screen = <Lazy name="Season" />;
   else screen = <Home key={tick} />;
 
   const showTabs = authed && path !== '/onboarding';
@@ -177,3 +207,4 @@ function App() {
 }
 
 render(<App />, document.getElementById('app')!);
+prefetchAll();

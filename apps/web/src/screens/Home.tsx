@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { CHIP_AR, money, planLine, reviewLine, type PlanReview, POS_AR, STATUS_AR, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
+import { CHIP_AR, money, planLine, reviewLine, type PlanReview, POS_AR, STATUS_AR, translateNews, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
 import { ApiError, cachedGet, peekCache, setToken, type Cached } from '../api';
 import { navigate } from '../router';
 import type { TeamView } from '../types';
@@ -150,7 +150,7 @@ function PlayerRow(p: { sp: SquadPlayer; pl: PlayerSlim | undefined; team: strin
           {POS_AR[sp.elementType]} · السعر {money(sp.now)} · البيع <span class={sp.sell < sp.now ? 'text-warn' : ''}>{money(sp.sell)}</span>
           {sp.purchase !== sp.now && <> · اشتريته {money(sp.purchase)}</>}
         </div>
-        {pl?.news && <div class="mt-0.5 text-xs text-warn/90"><bdi>{pl.news}</bdi></div>}
+        {pl?.news && <div class="mt-0.5 text-xs text-warn/90">{translateNews(pl.news) ?? <bdi>{pl.news}</bdi>}</div>}
       </div>
       <div class="text-end">
         <div class="font-bold">{pl?.event_points ?? sp.eventPoints}</div>

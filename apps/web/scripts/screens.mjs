@@ -129,6 +129,15 @@ if (process.env.TOKEN) {
   await page.goto(BASE + '/prices');
   await page.waitForSelector('text=هيغلى', { timeout: 30000 });
   await shot(page, '17-prices');
+  // المرحلة 5
+  await page.goto(BASE + '/season');
+  await page.waitForSelector('text=نقط الكابتن', { timeout: 60000 });
+  await page.waitForSelector('text=تقويم الشيبس');
+  await page.locator('svg[aria-label="نقط كل جولة مقارنة بالمتوسط"] g').nth(5).click();
+  await shot(page, '18-season');
+  await page.goto(BASE + '/install');
+  await page.waitForSelector('text=شغّل الإشعارات');
+  await shot(page, '19-install');
   await ctx.close();
 }
 
