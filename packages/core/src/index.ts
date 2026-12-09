@@ -8,3 +8,6 @@ export * from './fpl/team';
 export * from './notify/settings';
 export * from './notify/quiet';
 export * from './notify/alerts';
+export * from './model/index';
+export * from './plan/solver';
+export * from './plan/build';
