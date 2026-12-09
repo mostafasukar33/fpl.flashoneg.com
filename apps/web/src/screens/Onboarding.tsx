@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, getSavedTeam, getToken, saveTeam, setToken, teamFromCookie } from '../api';
 import { enablePush, isIOS, isStandalone, pushState } from '../push';
 import { navigate } from '../router';
-import { Btn, Card, ErrorBox, Note } from '../ui';
+import { Btn, Card, ErrorBox, Icon, IconTile, Note, Page, type IconName, type Tone } from '../ui';
 
 type Step = 'team' | 'install' | 'notify';
 
@@ -21,16 +21,30 @@ function Steps(p: { step: Step }) {
   ];
   const idx = all.findIndex(([s]) => s === p.step);
   return (
-    <ol class="mb-5 flex items-center gap-2 text-xs">
-      {all.map(([s, label], i) => (
-        <li key={s} class="flex flex-1 items-center gap-2">
-          <span class={`grid h-7 w-7 shrink-0 place-items-center rounded-full font-semibold ${i <= idx ? 'bg-brand text-bg' : 'bg-card2 text-mute'}`}>{i + 1}</span>
-          <span class={i <= idx ? 'text-ink' : 'text-mute'}>{label}</span>
-        </li>
-      ))}
+    <ol class="flex items-start gap-2 text-xs" aria-label={`خطوة ${idx + 1} من ${all.length}`}>
+      {all.map(([s, label], i) => {
+        const done = i < idx;
+        const on = i === idx;
+        return (
+          <li key={s} class="flex-1" aria-current={on ? 'step' : undefined}>
+            <span class={`block h-1.5 rounded-full ${i <= idx ? 'bg-brand' : 'bg-line2'}`} />
+            <span class={`mt-1.5 flex items-center gap-1 font-semibold ${on ? 'text-ink' : done ? 'text-brand' : 'text-faint'}`}>
+              {done && <Icon name="check" class="h-3.5 w-3.5" stroke={2.6} />}
+              {label}
+            </span>
+          </li>
+        );
+      })}
     </ol>
   );
 }
+
+const PERKS: [IconName, Tone, string][] = [
+  ['clock', 'warn', 'تذكير قبل الديدلاين بـ 24 ساعة وبساعتين'],
+  ['cross', 'bad', 'إصابات وحالة لعيبتك أول ما الخبر ينزل'],
+  ['pound', 'cyan', 'الأسعار اللي هتتغير الليلة وأثرها على فلوس بيعك'],
+  ['chart', 'brand', 'تقرير الجولة بعد البونص'],
+];
 
 const ShareIcon = () => (
   <svg viewBox="0 0 24 24" class="inline h-5 w-5 align-[-4px] text-brand2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -113,18 +127,18 @@ export function Onboarding() {
     setTestMsg('');
     try {
       await api('POST', '/api/test-push', {});
-      setTestMsg('اتبعت ✅ المفروض يوصلك دلوقتي');
+      setTestMsg('اتبعت. المفروض يوصلك دلوقتي');
     } catch (e) {
       setTestMsg(e instanceof ApiError && e.status === 429 ? 'استنى شوية قبل ما تجرّب تاني' : 'الإشعار مااتبعتش، جرّب كمان شوية');
     }
   }
 
   return (
-    <main class="pt-safe px-4 pb-10">
-      <div class="mb-6 mt-4 flex items-center gap-3">
-        <img src="/icons/icon.svg" alt="" width="48" height="48" class="h-12 w-12 rounded-xl" />
+    <Page class="pt-safe pb-10">
+      <div class="mt-4 flex items-center gap-3">
+        <img src="/icons/icon.svg" alt="" width="56" height="56" class="pop h-14 w-14 rounded-2xl" />
         <div>
-          <h1 class="text-xl font-bold">FPL Pro</h1>
+          <h1 class="text-2xl font-bold">FPL Pro</h1>
           <p class="text-sm text-mute">مساعدك في الفانتازي: الديدلاين والإصابات والأسعار في إشعار</p>
         </div>
       </div>
@@ -140,32 +154,42 @@ export function Onboarding() {
               placeholder="3502303"
               value={input}
               onInput={(e) => setInput((e.target as HTMLInputElement).value)}
-              class="min-h-12 w-full rounded-xl border border-line bg-bg px-4 text-center text-xl tracking-wider outline-none focus:border-brand"
+              class="min-h-14 w-full rounded-xl border border-line bg-card2 px-4 text-center text-2xl font-bold tracking-wider outline-none focus:border-brand"
             />
             {preview && (
-              <Note kind="ok">
+              <Note kind="ok" class="mt-3">
                 <b class="text-ink">{preview.name}</b> · <bdi>{preview.manager}</bdi>
               </Note>
             )}
-            {err && <ErrorBox>{err}</ErrorBox>}
+            {err && <div class="mt-3"><ErrorBox>{err}</ErrorBox></div>}
             <Btn class="mt-3 w-full" disabled={!preview} busy={busy} onClick={confirmTeam}>
               ده فريقي، كمّل
             </Btn>
           </Card>
           <Card title="تجيبه منين؟">
-            <ol class="list-inside list-decimal space-y-2 text-sm leading-6 text-mute">
-              <li>
-                افتح <b class="text-ink ltr">fantasy.premierleague.com</b> من المتصفح وسجّل دخول.
-              </li>
-              <li>
-                دوس على <b class="text-ink">Points</b>.
-              </li>
-              <li>
-                بص على اللينك فوق: <span class="ltr rounded bg-bg px-1 text-ink">…/entry/<b class="text-brand">3502303</b>/event/14</span>. الرقم اللي بعد <span class="ltr">entry</span> هو الـ Team ID.
-              </li>
-              <li>تقدر تنسخ اللينك كله وتلزقه هنا، وأنا هطلّع الرقم.</li>
+            <ol class="space-y-2.5 text-sm leading-6 text-mute">
+              {[
+                <>
+                  افتح <b class="ltr text-ink">fantasy.premierleague.com</b> من المتصفح وسجّل دخول.
+                </>,
+                <>
+                  دوس على <b class="text-ink">Points</b>.
+                </>,
+                <>
+                  بص على اللينك فوق: <span class="ltr rounded bg-card2 px-1 text-ink">…/entry/<b class="text-brand">3502303</b>/event/14</span>. الرقم اللي بعد <span class="ltr">entry</span> هو الـ Team ID.
+                </>,
+                <>تقدر تنسخ اللينك كله وتلزقه هنا، وأنا هطلّع الرقم.</>,
+              ].map((t, i) => (
+                <li key={i} class="flex items-start gap-2.5">
+                  <span class="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-card2 text-xs font-bold text-ink">{i + 1}</span>
+                  <span class="min-w-0 flex-1">{t}</span>
+                </li>
+              ))}
             </ol>
-            <p class="mt-3 text-xs text-mute">مش محتاج إيميل ولا باسورد: الأبلكيشن بيعرف رقم الفريق بس.</p>
+            <p class="mt-3 flex items-center gap-1.5 text-xs text-mute">
+              <Icon name="shield" class="h-4 w-4 text-brand" />
+              مش محتاج إيميل ولا باسورد: الأبلكيشن بيعرف رقم الفريق بس.
+            </p>
           </Card>
         </div>
       )}
@@ -176,28 +200,30 @@ export function Onboarding() {
             <p class="mb-3 text-sm text-mute">على الأيفون، الإشعارات بتشتغل بس لما الأبلكيشن يبقى متنزّل على الشاشة الرئيسية. من Safari:</p>
             <ol class="space-y-3 text-[17px] leading-7">
               <li class="flex gap-3">
-                <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-card2 text-sm">1</span>
+                <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-onbrand">1</span>
                 <span>
                   دوس على زرار المشاركة <ShareIcon /> تحت في Safari (أو فوق على الآيباد).
                 </span>
               </li>
               <li class="flex gap-3">
-                <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-card2 text-sm">2</span>
+                <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-onbrand">2</span>
                 <span>
                   انزل واختار <b>إضافة إلى الشاشة الرئيسية</b> <PlusIcon /> <span class="text-mute">(Add to Home Screen)</span>.
                 </span>
               </li>
               <li class="flex gap-3">
-                <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-card2 text-sm">3</span>
+                <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-onbrand">3</span>
                 <span>
                   دوس <b>إضافة</b>، وبعدين افتح <b>FPL Pro</b> من الأيقونة على الشاشة.
                 </span>
               </li>
             </ol>
-            <button type="button" onClick={() => navigate('/install')} class="mb-3 block text-sm text-brand2 underline">الشرح بالصور ‹</button>
+            <Btn kind="soft" icon="phone" class="my-3 w-full" onClick={() => navigate('/install')}>
+              الشرح بالصور
+            </Btn>
             <Note>لو الرقم مااتحفظش لما تفتحه من الأيقونة، اكتبه تاني ({teamId}) وهتكمل على طول.</Note>
           </Card>
-          <button class="min-h-11 w-full text-sm text-mute underline" onClick={register}>
+          <button type="button" class="press min-h-11 w-full text-sm text-mute underline underline-offset-4" onClick={register}>
             كمّل هنا من غير تنزيل (من غير إشعارات)
           </button>
           {err && <ErrorBox>{err}</ErrorBox>}
@@ -207,11 +233,13 @@ export function Onboarding() {
       {step === 'notify' && (
         <div class="space-y-4">
           <Card title="شغّل الإشعارات">
-            <ul class="mb-4 space-y-2 text-sm text-mute">
-              <li>⏰ تذكير قبل الديدلاين بـ 24 ساعة وبساعتين</li>
-              <li>🚑 إصابات وحالة لعيبتك أول ما الخبر ينزل</li>
-              <li>💸 الأسعار اللي هتتغير الليلة وأثرها على فلوس بيعك</li>
-              <li>📊 تقرير الجولة بعد البونص</li>
+            <ul class="mb-4 space-y-2.5 text-sm">
+              {PERKS.map(([icon, tone, t]) => (
+                <li key={icon} class="flex items-center gap-3">
+                  <IconTile icon={icon} tone={tone} />
+                  <span>{t}</span>
+                </li>
+              ))}
             </ul>
             {pushState() === 'needs-install' ? (
               <Note kind="warn">على الأيفون لازم تفتح الأبلكيشن من أيقونته على الشاشة الرئيسية الأول.</Note>
@@ -219,15 +247,15 @@ export function Onboarding() {
               <Note kind="warn">المتصفح ده مش بيدعم الإشعارات. تقدر تشغّلها بعدين من الإعدادات على جهاز تاني.</Note>
             ) : pushDone ? (
               <div class="space-y-3">
-                <Note kind="ok">الإشعارات اشتغلت ✅</Note>
-                <Btn kind="ghost" class="w-full" onClick={test}>
+                <Note kind="ok">الإشعارات اشتغلت</Note>
+                <Btn kind="ghost" icon="send" class="w-full" onClick={test}>
                   جرّب إشعار دلوقتي
                 </Btn>
                 {testMsg && <p class="text-center text-sm text-mute">{testMsg}</p>}
               </div>
             ) : (
-              <Btn class="w-full" busy={busy} onClick={turnOn}>
-                🔔 شغّل الإشعارات
+              <Btn class="w-full" icon="bell" busy={busy} onClick={turnOn}>
+                شغّل الإشعارات
               </Btn>
             )}
             {err && <div class="mt-3"><ErrorBox>{err}</ErrorBox></div>}
@@ -237,6 +265,6 @@ export function Onboarding() {
           </Btn>
         </div>
       )}
-    </main>
+    </Page>
   );
 }

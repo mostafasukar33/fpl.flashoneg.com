@@ -4,7 +4,7 @@ import { api, ApiError, cachedGet, peekCache, saveTeam, setToken } from '../api'
 import { disablePush, enablePush, hasSubscription, pushState } from '../push';
 import { navigate } from '../router';
 import type { SettingsView, TeamView } from '../types';
-import { Btn, Card, ErrorBox, Name, Note, Skeleton, Toggle } from '../ui';
+import { Badge, Btn, Card, ErrorBox, Help, Icon, Money, Name, Note, Page, PageHeader, Row, IconTile, Segmented, Skeleton, SubHead, TeamTag, Toggle, type IconName } from '../ui';
 import { APP_VERSION } from '../version';
 import { getTheme, setTheme, type ThemeMode } from '../theme';
 
@@ -47,10 +47,10 @@ function Watchlist(p: { ids: number[]; known: Record<number, Lite | PlayerSlim>;
           {p.ids.map((id) => {
             const e = byId(id);
             return (
-              <li key={id} class="flex items-center gap-1 rounded-full bg-card2 py-1 ps-3 pe-1 text-sm">
+              <li key={id} class="flex items-center gap-1 rounded-full border border-line bg-card2 py-0.5 ps-3 pe-0.5 text-sm font-semibold">
                 <Name>{e?.web_name ?? `#${id}`}</Name>
-                <button aria-label="شيل" class="grid h-8 w-8 place-items-center rounded-full text-mute" onClick={() => p.onChange(p.ids.filter((x) => x !== id))}>
-                  ✕
+                <button aria-label="شيل" class="press grid h-8 w-8 place-items-center rounded-full text-mute" onClick={() => p.onChange(p.ids.filter((x) => x !== id))}>
+                  <Icon name="x" class="h-4 w-4" />
                 </button>
               </li>
             );
@@ -59,6 +59,8 @@ function Watchlist(p: { ids: number[]; known: Record<number, Lite | PlayerSlim>;
       ) : (
         <p class="mb-3 text-sm text-mute">{p.empty ?? 'ضيف لعيبة ناوي تشتريهم: هيوصلك لو سعرهم هيعلى أو حالتهم اتغيرت.'}</p>
       )}
+      <div class="relative">
+      <Icon name="search" class="pointer-events-none absolute start-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-mute" />
       <input
         dir="auto"
         placeholder="دوّر على لاعب (بالإنجليزي)"
@@ -66,25 +68,35 @@ function Watchlist(p: { ids: number[]; known: Record<number, Lite | PlayerSlim>;
         onFocus={loadAll}
         disabled={p.max !== undefined && p.ids.length >= p.max}
         onInput={(e) => setQ((e.target as HTMLInputElement).value)}
-        class="min-h-11 w-full rounded-xl border border-line bg-bg px-3 outline-none focus:border-brand"
+        class="min-h-11 w-full rounded-xl border border-line bg-card2 ps-9 pe-3 outline-none focus:border-brand disabled:opacity-50"
       />
+      </div>
       {loading && <p class="mt-2 text-xs text-mute">بيحمّل قايمة اللعيبة…</p>}
       {err && <ErrorBox>{err}</ErrorBox>}
       {results.length > 0 && (
-        <ul class="mt-2 divide-y divide-line rounded-xl border border-line">
+        <ul class="fade-in mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line">
           {results.map((e) => (
             <li key={e.id}>
               <button
-                class="flex min-h-11 w-full items-center justify-between px-3 text-start text-sm"
+                class="row-press flex min-h-12 w-full items-center justify-between gap-2 px-3 text-start text-sm"
                 onClick={() => {
                   p.onChange([...p.ids, e.id]);
                   setQ('');
                 }}
               >
-                <span>
-                  <Name>{e.web_name}</Name> <span class="text-xs text-mute">{p.teams[e.team]} · {POS_AR[e.element_type]}</span>
+                <span class="flex min-w-0 items-center gap-1.5">
+                  <span class="truncate font-semibold">
+                    <Name>{e.web_name}</Name>
+                  </span>
+                  <TeamTag>{p.teams[e.team] ?? ''}</TeamTag>
+                  <span class="text-xs text-mute">{POS_AR[e.element_type]}</span>
                 </span>
-                <span class="text-mute">{money(e.now_cost)} +</span>
+                <span class="flex shrink-0 items-center gap-1.5 text-mute">
+                  <Money v={e.now_cost} />
+                  <span class="grid h-7 w-7 place-items-center rounded-full bg-brand/12 text-brand">
+                    <Icon name="plus" class="h-4 w-4" stroke={2.4} />
+                  </span>
+                </span>
               </button>
             </li>
           ))}
@@ -94,34 +106,32 @@ function Watchlist(p: { ids: number[]; known: Record<number, Lite | PlayerSlim>;
   );
 }
 
-const THEMES: { v: ThemeMode; label: string; icon: string }[] = [
-  { v: 'light', label: 'نهاري', icon: '☀️' },
-  { v: 'dark', label: 'ليلي', icon: '🌙' },
-  { v: 'auto', label: 'زي الموبايل', icon: '📱' },
+const THEMES: { v: ThemeMode; label: string; icon: IconName }[] = [
+  { v: 'light', label: 'نهاري', icon: 'sun' },
+  { v: 'dark', label: 'ليلي', icon: 'moon' },
+  { v: 'auto', label: 'زي الموبايل', icon: 'phone' },
 ];
 
 function ThemePicker() {
   const [mode, setMode] = useState<ThemeMode>(getTheme());
   return (
     <Card title="المظهر">
-      <div role="radiogroup" class="grid grid-cols-3 gap-2">
-        {THEMES.map((t) => (
-          <button
-            key={t.v}
-            type="button"
-            role="radio"
-            aria-checked={mode === t.v}
-            onClick={() => {
-              setTheme(t.v);
-              setMode(t.v);
-            }}
-            class={`flex min-h-16 flex-col items-center justify-center gap-0.5 rounded-xl border text-sm font-semibold transition ${mode === t.v ? 'border-brand bg-brand/10 text-brand' : 'border-line bg-card2 text-ink'}`}
-          >
-            <span aria-hidden class="text-xl leading-none">{t.icon}</span>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        value={mode}
+        onChange={(v) => {
+          setTheme(v);
+          setMode(v);
+        }}
+        options={THEMES.map((t) => ({
+          value: t.v,
+          label: (
+            <span class="flex flex-col items-center gap-1 py-1">
+              <Icon name={t.icon} class="h-5 w-5" />
+              {t.label}
+            </span>
+          ),
+        }))}
+      />
     </Card>
   );
 }
@@ -159,7 +169,7 @@ export function Settings() {
       try {
         const r = await api<{ settings: DeviceSettings }>('PUT', '/api/settings', { settings: patch });
         setS(r.settings);
-        setSaved('اتحفظ ✓');
+        setSaved('اتحفظ');
         setTimeout(() => setSaved(''), 1500);
       } catch {
         setErr('التغيير مااتحفظش، جرّب تاني');
@@ -186,7 +196,7 @@ export function Settings() {
     setTestMsg('بيتبعت…');
     try {
       await api('POST', '/api/test-push', {});
-      setTestMsg('اتبعت ✅ المفروض يوصلك خلال ثواني');
+      setTestMsg('اتبعت، المفروض يوصلك خلال ثواني');
     } catch (e) {
       const code = e instanceof ApiError ? e.body?.error : '';
       setTestMsg(code === 'rate_limited' ? 'جرّبت كتير: استنى 10 دقايق' : code === 'not_subscribed' ? 'شغّل الإشعارات الأول' : `الإشعار مااتبعتش (${e instanceof ApiError ? e.body?.status ?? e.status : ''})`);
@@ -204,11 +214,11 @@ export function Settings() {
 
   if (!s)
     return (
-      <main class="pt-safe space-y-3 px-4">
-        <h1 class="mt-2 text-lg font-bold">الإعدادات</h1>
+      <Page>
+        <PageHeader title="الإعدادات" back />
         <ThemePicker />
         {err ? <ErrorBox>{err}</ErrorBox> : <Skeleton h="h-64" />}
-      </main>
+      </Page>
     );
 
   const ps = pushState();
@@ -216,11 +226,19 @@ export function Settings() {
   const known: Record<number, PlayerSlim> = Object.fromEntries((team?.watchlist ?? []).map((p) => [p.id, p]));
 
   return (
-    <main class="pt-safe space-y-3 px-4">
-      <header class="mt-2 flex items-center justify-between">
-        <h1 class="text-lg font-bold">الإعدادات</h1>
-        <span class="text-sm text-brand">{saved}</span>
-      </header>
+    <Page>
+      <PageHeader
+        title="الإعدادات"
+        back
+        actions={
+          saved ? (
+            <Badge tone="brand" class="fade-in">
+              <Icon name="check" class="h-3.5 w-3.5" stroke={2.6} />
+              {saved}
+            </Badge>
+          ) : undefined
+        }
+      />
       {err && <ErrorBox>{err}</ErrorBox>}
 
       <ThemePicker />
@@ -229,7 +247,7 @@ export function Settings() {
         {ps === 'needs-install' ? (
           <Note kind="warn">
             على الأيفون: نزّل الأبلكيشن على الشاشة الرئيسية وافتحه من الأيقونة عشان تشغّل الإشعارات.{' '}
-            <button type="button" onClick={() => navigate('/install')} class="underline">
+            <button type="button" onClick={() => navigate('/install')} class="font-semibold text-brand underline underline-offset-2">
               الشرح بالصور
             </button>
           </Note>
@@ -238,8 +256,8 @@ export function Settings() {
         ) : (
           <Toggle checked={subscribed} disabled={pushBusy} onChange={togglePush} label="الإشعارات" hint={subscribed ? 'شغالة على الجهاز ده' : ps === 'denied' ? 'الإذن مرفوض من إعدادات الجهاز' : 'مقفولة'} />
         )}
-        <Btn kind="ghost" class="mt-2 w-full" disabled={!subscribed} onClick={testPush}>
-          🔔 تجربة إشعار
+        <Btn kind="ghost" icon="bell" class="mt-2 w-full" disabled={!subscribed} onClick={testPush}>
+          تجربة إشعار
         </Btn>
         {testMsg && <p class="mt-2 text-center text-sm text-mute">{testMsg}</p>}
       </Card>
@@ -264,7 +282,7 @@ export function Settings() {
                 value={s.quiet[k]}
                 disabled={!s.quiet.enabled}
                 onInput={(e) => update({ quiet: { ...s.quiet, [k]: (e.target as HTMLInputElement).value } }, 600)}
-                class="mt-1 min-h-11 w-full rounded-xl border border-line bg-bg px-3 text-center text-ink"
+                class="mt-1 min-h-11 w-full rounded-xl border border-line bg-card2 px-3 text-center font-semibold text-ink"
               />
             </label>
           ))}
@@ -295,39 +313,48 @@ export function Settings() {
 
       <Card title="المساعد (الخطة)">
         <p class="mb-2 text-sm text-mute">قد إيه تحب المساعد يخاطر في التبديلات؟</p>
-        <div class="grid grid-cols-3 gap-2">
-          {([
-            ['safe', 'آمن'],
-            ['balanced', 'متوازن'],
-            ['bold', 'جريء'],
-          ] as const).map(([k, label]) => (
-            <button key={k} onClick={() => update({ plan: { ...s.plan, risk: k } })} class={`min-h-11 rounded-xl border text-sm ${s.plan.risk === k ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-card2'}`}>
-              {label}
-            </button>
-          ))}
-        </div>
-        <p class="mt-1 text-xs text-mute">المساعد بيقترح -4 لو مكسبها على 6 جولات أكبر من 4 نقط + هامش: آمن 3، ومتوازن 0.75، وجريء 0.5. والآمن كمان بيبعد عن اللعيبة اللي مش مضمون يلعبوا.</p>
+        <Segmented
+          value={s.plan.risk}
+          onChange={(k) => update({ plan: { ...s.plan, risk: k } })}
+          options={[
+            { value: 'safe', label: 'آمن' },
+            { value: 'balanced', label: 'متوازن' },
+            { value: 'bold', label: 'جريء' },
+          ]}
+        />
+        <Help label="الفرق بينهم إيه؟">
+          <p>المساعد بيقترح -4 لو مكسبها على 6 جولات أكبر من 4 نقط + هامش: آمن 3، ومتوازن 0.75، وجريء 0.5. والآمن كمان بيبعد عن اللعيبة اللي مش مضمون يلعبوا.</p>
+        </Help>
 
-        <div class="mt-4 flex items-center justify-between gap-2">
-          <span class="text-sm">فلوس تفضل في البنك</span>
-          <span class="flex items-center gap-2">
-            <button aria-label="أقل" class="h-11 w-11 rounded-xl border border-line bg-card2" onClick={() => update({ plan: { ...s.plan, reserve: Math.max(0, s.plan.reserve - 5) } }, 600)}>
-              −
+        <div class="mt-4 flex items-center justify-between gap-2 border-t border-line pt-4">
+          <span class="font-semibold">فلوس تفضل في البنك</span>
+          <span class="flex items-center gap-1 rounded-xl border border-line bg-card2 p-1">
+            <button aria-label="أقل" class="press grid h-10 w-10 place-items-center rounded-lg bg-card" onClick={() => update({ plan: { ...s.plan, reserve: Math.max(0, s.plan.reserve - 5) } }, 600)}>
+              <Icon name="minus" class="h-4 w-4" stroke={2.4} />
             </button>
-            <span class="ltr w-14 text-center">{money(s.plan.reserve)}</span>
-            <button aria-label="أكتر" class="h-11 w-11 rounded-xl border border-line bg-card2" onClick={() => update({ plan: { ...s.plan, reserve: Math.min(100, s.plan.reserve + 5) } }, 600)}>
-              +
+            <span class="w-14 text-center font-bold">
+              <Money v={s.plan.reserve} />
+            </span>
+            <button aria-label="أكتر" class="press grid h-10 w-10 place-items-center rounded-lg bg-card" onClick={() => update({ plan: { ...s.plan, reserve: Math.min(100, s.plan.reserve + 5) } }, 600)}>
+              <Icon name="plus" class="h-4 w-4" stroke={2.4} />
             </button>
           </span>
         </div>
 
-        <h3 class="mt-4 mb-2 text-sm font-semibold">🔒 متبيعش دول</h3>
+        <SubHead class="mt-5 mb-2">
+          <span class="inline-flex items-center gap-1.5 text-sm text-ink">
+            <Icon name="shield" class="h-4 w-4 text-info" />
+            متبيعش دول
+          </span>
+        </SubHead>
         <Watchlist ids={s.plan.locked} known={known} teams={team?.teams ?? {}} max={15} empty="لعيبة مش عايز المساعد يقترح تبيعهم." onChange={(ids) => update({ plan: { ...s.plan, locked: ids } })} />
-        <h3 class="mt-4 mb-2 text-sm font-semibold">⛔ متشتريش دول</h3>
+        <SubHead class="mt-5 mb-2">
+          <span class="inline-flex items-center gap-1.5 text-sm text-ink">
+            <Icon name="ban" class="h-4 w-4 text-bad" />
+            متشتريش دول
+          </span>
+        </SubHead>
         <Watchlist ids={s.plan.banned} known={known} teams={team?.teams ?? {}} max={15} empty="لعيبة مش عايزهم في أي اقتراح." onChange={(ids) => update({ plan: { ...s.plan, banned: ids } })} />
-        <button class="mt-3 min-h-11 text-sm text-brand underline" onClick={() => navigate('/model')}>
-          الموديل دقيق قد إيه؟
-        </button>
       </Card>
 
       <Card title="التبديلات المجانية">
@@ -336,20 +363,20 @@ export function Settings() {
             <p class="mb-2 text-sm text-mute">
               المحسوب من سجلّك للجولة {ft.forEvent}: <b class="text-ink">{ft.computed}</b>. لو الرقم في الأبلكيشن الرسمي مختلف، اختار الصح:
             </p>
-            <div class="flex flex-wrap gap-2">
+            <div class="grid grid-cols-6 gap-2">
               {[0, 1, 2, 3, 4, 5].map((n) => {
                 const on = (s.ftOverride?.event === ft.forEvent ? s.ftOverride.value : null) === n;
                 return (
-                  <button key={n} onClick={() => update({ ftOverride: { event: ft.forEvent, value: n } })} class={`min-h-11 min-w-11 rounded-xl border text-lg font-semibold ${on ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-card2'}`}>
+                  <button key={n} onClick={() => update({ ftOverride: { event: ft.forEvent, value: n } })} class={`press min-h-12 rounded-xl border text-lg font-bold ${on ? 'border-brand bg-brand text-onbrand' : 'border-line bg-card2'}`}>
                     {n}
                   </button>
                 );
               })}
             </div>
             {s.ftOverride && (
-              <button class="mt-2 min-h-11 text-sm text-mute underline" onClick={() => update({ ftOverride: null })}>
+              <Btn kind="ghost" icon="refresh" class="mt-3 w-full" onClick={() => update({ ftOverride: null })}>
                 رجّع للمحسوب
-              </button>
+              </Btn>
             )}
           </>
         ) : (
@@ -364,7 +391,7 @@ export function Settings() {
             dir="ltr"
             value={teamInput}
             onInput={(e) => setTeamInput((e.target as HTMLInputElement).value)}
-            class="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 text-center"
+            class="min-h-12 min-w-0 flex-1 rounded-xl border border-line bg-card2 px-3 text-center text-lg font-semibold outline-none focus:border-brand"
           />
           <Btn
             kind="ghost"
@@ -381,19 +408,20 @@ export function Settings() {
         <p class="mt-2 text-xs text-mute">بعد التغيير البيانات بتتحدّث خلال دقيقة.</p>
       </Card>
 
-      <Card>
-        <div class="flex flex-col gap-2">
-          <Btn kind="ghost" onClick={() => navigate('/status')}>
-            حالة النظام
-          </Btn>
-          <Btn kind="danger" onClick={forget}>
-            امسح الجهاز ده
-          </Btn>
-        </div>
-        <p class="mt-3 text-center text-xs text-mute">
-          نسخة <span class="ltr">{APP_VERSION}</span>
-        </p>
-      </Card>
-    </main>
+      <ul class="card divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
+        <li>
+          <Row onClick={() => navigate('/model')} icon={<IconTile icon="target" tone="cyan" />} title={<span class="font-semibold">الموديل دقيق قد إيه؟</span>} chevron />
+        </li>
+        <li>
+          <Row onClick={() => navigate('/status')} icon={<IconTile icon="server" />} title={<span class="font-semibold">حالة النظام</span>} chevron />
+        </li>
+        <li>
+          <Row onClick={forget} icon={<IconTile icon="trash" tone="bad" />} title={<span class="font-semibold text-bad">امسح الجهاز ده</span>} sub="الإعدادات والإشعارات على الجهاز ده" />
+        </li>
+      </ul>
+      <p class="text-center text-xs text-faint">
+        نسخة <span class="ltr">{APP_VERSION}</span>
+      </p>
+    </Page>
   );
 }

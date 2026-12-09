@@ -3,7 +3,7 @@ import { CHIP_AR, chipCalendar, chipIdeas, SECOND_HALF_FROM, seasonSummary, slim
 import { api, cachedGet } from '../api';
 import { playerMeta, type PlayerMeta } from '../live';
 import type { TeamView } from '../types';
-import { Card, ErrorBox, fmt, Name, Note, Skeleton } from '../ui';
+import { Badge, Card, ErrorBox, fmt, Help, Icon, IconBtn, Name, Note, Page, PageHeader, Skeleton, Stats, SubHead } from '../ui';
 
 interface SeasonResp {
   pending?: boolean;
@@ -52,9 +52,16 @@ function RankChart(p: { gws: SeasonGw[]; sel: number | null; onSel: (gw: number)
   const sel = pts.findIndex((g) => g.gw === p.sel);
   const anchor = (px: number) => (px < 40 ? 'start' : px > W - 40 ? 'end' : 'middle');
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} class="w-full" role="img" aria-label="الترتيب العام جولة بجولة" dir="ltr">
-      <line x1={pad.l} x2={W - pad.r} y1={y(best.overallRank!)} y2={y(best.overallRank!)} stroke="var(--color-line)" stroke-width="1" />
-      <polyline points={line} fill="none" stroke="var(--color-brand)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
+    <svg viewBox={`0 0 ${W} ${H}`} class="w-full overflow-visible" role="img" aria-label="الترتيب العام جولة بجولة" dir="ltr" style={{ direction: 'ltr' }}>
+      <defs>
+        <linearGradient id="rk" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stop-color="var(--color-brand)" stop-opacity="0.25" />
+          <stop offset="1" stop-color="var(--color-brand)" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={`${x(0)},${H - pad.b} ${line} ${x(pts.length - 1)},${H - pad.b}`} fill="url(#rk)" />
+      <line x1={pad.l} x2={W - pad.r} y1={y(best.overallRank!)} y2={y(best.overallRank!)} stroke="var(--color-line2)" stroke-width="1" stroke-dasharray="3 3" />
+      <polyline points={line} fill="none" stroke="var(--color-brand)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
       {sel >= 0 && <line x1={x(sel)} x2={x(sel)} y1={pad.t - 6} y2={H - pad.b} stroke="var(--color-mute)" stroke-width="1" />}
       {pts.map((g, i) => (
         <g key={g.gw} onClick={() => p.onSel(g.gw)} style={{ cursor: 'pointer' }}>
@@ -62,11 +69,11 @@ function RankChart(p: { gws: SeasonGw[]; sel: number | null; onSel: (gw: number)
           {(g === last || g === best || i === sel) && <circle cx={x(i)} cy={y(g.overallRank!)} r={4} fill="var(--color-brand)" stroke="var(--color-card)" stroke-width="2" />}
         </g>
       ))}
-      <text x={x(pts.indexOf(best))} y={y(best.overallRank!) - 7} text-anchor={anchor(x(pts.indexOf(best)))} font-size="10" fill="var(--color-ink)">
+      <text x={x(pts.indexOf(best))} y={y(best.overallRank!) - 7} text-anchor={anchor(x(pts.indexOf(best)))} font-size="11" font-weight="700" fill="var(--color-ink)">
         {fmt(best.overallRank)}
       </text>
       {last !== best && (
-        <text x={x(pts.length - 1)} y={y(last.overallRank!) + 16} text-anchor="end" font-size="10" fill="var(--color-ink)">
+        <text x={x(pts.length - 1)} y={y(last.overallRank!) + 16} text-anchor="end" font-size="11" font-weight="700" fill="var(--color-ink)">
           {fmt(last.overallRank)}
         </text>
       )}
@@ -91,7 +98,7 @@ function PointsChart(p: { gws: SeasonGw[]; sel: number | null; onSel: (gw: numbe
   const y = (v: number) => H - pad.b - (Math.max(0, v) / max) * (H - pad.t - pad.b);
   const avgLine = p.gws.map((g, i) => `${(pad.l + band * i + band / 2).toFixed(1)},${y(g.avg).toFixed(1)}`).join(' ');
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} class="w-full" role="img" aria-label="نقط كل جولة مقارنة بالمتوسط" dir="ltr">
+    <svg viewBox={`0 0 ${W} ${H}`} class="w-full overflow-visible" role="img" aria-label="نقط كل جولة مقارنة بالمتوسط" dir="ltr" style={{ direction: 'ltr' }}>
       <line x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} stroke="var(--color-line)" stroke-width="1" />
       {p.gws.map((g, i) => {
         const v = g.points - g.hits;
@@ -104,7 +111,7 @@ function PointsChart(p: { gws: SeasonGw[]; sel: number | null; onSel: (gw: numbe
         return (
           <g key={g.gw} onClick={() => p.onSel(g.gw)} style={{ cursor: 'pointer' }}>
             <rect x={cx - band / 2} y={0} width={band} height={H} fill="transparent" />
-            <path d={path} fill="var(--color-brand)" opacity={p.sel === null || p.sel === g.gw ? 1 : 0.45} />
+            <path d={path} fill={v >= g.avg ? 'var(--color-brand)' : 'var(--color-warn)'} opacity={p.sel === null || p.sel === g.gw ? 0.95 : 0.35} />
             {(i % 2 === 0 || i === p.gws.length - 1) && (
               <text x={cx} y={H - 4} text-anchor="middle" font-size="9" fill="var(--color-mute)">
                 {g.gw}
@@ -114,18 +121,16 @@ function PointsChart(p: { gws: SeasonGw[]; sel: number | null; onSel: (gw: numbe
         );
       })}
       <polyline points={avgLine} fill="none" stroke="var(--color-mute)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" pointer-events="none" />
-      <text x={W - pad.r} y={pad.t - 4} text-anchor="start" direction="rtl" font-size="10" fill="var(--color-mute)">
-        ── المتوسط
-      </text>
+
     </svg>
   );
 }
 
 const Tile = (p: { label: string; value: string | number; hint?: string }) => (
-  <div class="rounded-xl bg-card2 p-2 text-center">
-    <div class="text-base font-semibold ltr">{p.value}</div>
+  <div class="px-1.5 py-2.5 text-center">
+    <div class="ltr text-lg font-bold leading-tight">{p.value}</div>
     <div class="text-[13px] text-mute">{p.label}</div>
-    {p.hint && <div class="text-[12px] text-mute">{p.hint}</div>}
+    {p.hint && <div class="text-[12px] text-faint">{p.hint}</div>}
   </div>
 );
 
@@ -179,42 +184,51 @@ export function Season() {
   const special = cal.filter((c) => c.doubles.length || c.blanks.length);
 
   return (
-    <main class="pt-safe space-y-3 px-4">
-      <header class="mt-2">
-        <h1 class="text-lg font-bold">موسمي</h1>
-        {tv?.team && <p class="text-sm text-mute">{tv.team.name}</p>}
-      </header>
+    <Page>
+      <PageHeader title="موسمي" sub={tv?.team?.name} back />
       {err === 'pending' && <Note>بيانات فريقك لسه بتتحمل على السيرفر.</Note>}
       {err && err !== 'pending' && <ErrorBox>{err}</ErrorBox>}
       {!s && !err && <Skeleton h="h-96" />}
 
       {s && (
         <>
-          <div class="grid grid-cols-3 gap-2">
+          <Stats cols={3} class="card">
             <Tile label="النقط" value={fmt(s.total)} />
             <Tile label="الترتيب العام" value={fmt(s.overallRank)} />
             <Tile label="أحسن ترتيب" value={fmt(s.bestRank?.rank)} hint={s.bestRank ? `الجولة ${s.bestRank.gw}` : undefined} />
             <Tile label="فوق المتوسط" value={`${s.aboveAvg}/${s.gws.length}`} hint="جولة" />
             <Tile label="أحسن جولة" value={s.bestGw ? s.bestGw.points - s.bestGw.hits : '-'} hint={s.bestGw ? `الجولة ${s.bestGw.gw}` : undefined} />
             <Tile label="أقل جولة" value={s.worstGw ? s.worstGw.points - s.worstGw.hits : '-'} hint={s.worstGw ? `الجولة ${s.worstGw.gw}` : undefined} />
-          </div>
+          </Stats>
 
-          <Card title="الترتيب العام">
+          <Card title="الترتيب العام" sub="فوق = أحسن · دوس على أي جولة للتفاصيل">
             <RankChart gws={s.gws} sel={sel} onSel={setSel} />
-            <p class="text-[13px] text-mute">فوق = أحسن. دوس على أي جولة للتفاصيل.</p>
           </Card>
 
-          <Card title="نقطك كل جولة">
+          <Card title="نقطك كل جولة" sub="بعد الخصم، قدام متوسط كل اللعيبة">
             <PointsChart gws={s.gws} sel={sel} onSel={setSel} />
-            <p class="text-[13px] text-mute">العمدان نقطك بعد الخصم، والخط الرمادي متوسط كل اللعيبة.</p>
+            <div class="mt-2 flex flex-wrap items-center gap-3 text-xs text-mute">
+              <span class="inline-flex items-center gap-1">
+                <span class="h-2.5 w-2.5 rounded-sm bg-brand" />
+                فوق المتوسط
+              </span>
+              <span class="inline-flex items-center gap-1">
+                <span class="h-2.5 w-2.5 rounded-sm bg-warn" />
+                تحت المتوسط
+              </span>
+              <span class="inline-flex items-center gap-1">
+                <span class="h-0.5 w-3 rounded bg-mute" />
+                المتوسط
+              </span>
+            </div>
           </Card>
 
           {g && (
-            <Card title={`الجولة ${g.gw}`} action={<button class="text-sm text-mute" onClick={() => setSel(null)}>×</button>}>
-              <ul class="space-y-1 text-sm">
-                <li>
-                  {g.points - g.hits} نقطة{g.hits ? ` (بعد خصم ${g.hits})` : ''}، والمتوسط {g.avg}
-                  {g.chip && <span class="ms-2 rounded-full bg-brand2/15 px-2 text-xs text-brand2">{CHIP_AR[g.chip] ?? g.chip}</span>}
+            <Card class="fade-in" title={`الجولة ${g.gw}`} action={<IconBtn icon="x" label="اقفل" onClick={() => setSel(null)} />}>
+              <ul class="space-y-1.5 text-sm">
+                <li class="flex flex-wrap items-center gap-2">
+                  <span class="text-2xl font-bold">{g.points - g.hits}</span> نقطة{g.hits ? ` (بعد خصم ${g.hits})` : ''}، والمتوسط {g.avg}
+                  {g.chip && <Badge tone="cyan">{CHIP_AR[g.chip] ?? g.chip}</Badge>}
                 </li>
                 <li>الترتيب العام {fmt(g.overallRank)}، وترتيب الجولة {fmt(g.rank)}</li>
                 {g.captain && (
@@ -236,39 +250,46 @@ export function Season() {
           )}
 
           <Card title="الكابتن">
-            <div class="mb-3 grid grid-cols-3 gap-2">
+            <Stats cols={3} class="mb-3">
               <Tile label="نقط الكابتن" value={s.captainPts} />
               <Tile label="ضاعت" value={s.captainLost} hint="لو اخترت الأحسن كل مرة" />
               <Tile label="صح" value={`${s.gws.filter((x) => x.captain && x.lost === 0).length}/${s.gws.filter((x) => x.captain).length}`} hint="جولة" />
-            </div>
+            </Stats>
+            <SubHead class="mb-1">أكتر الجولات اللي الكابتن ضيّع فيها</SubHead>
             <ul class="divide-y divide-line text-sm">
               {[...s.gws]
                 .filter((x) => x.lost > 0)
                 .sort((a, b) => b.lost - a.lost)
                 .slice(0, 5)
                 .map((x) => (
-                  <li key={x.gw} class="flex items-center justify-between py-1.5">
-                    <span>
-                      ج{x.gw}: <Name>{name(x.captain?.id ?? 0)}</Name> بدل <Name>{name(x.best!.id)}</Name>
+                  <li key={x.gw} class="flex items-center gap-2 py-2">
+                    <span class="w-10 shrink-0 text-xs font-semibold text-mute">ج{x.gw}</span>
+                    <span class="flex-1">
+                      <Name>{name(x.captain?.id ?? 0)}</Name> <span class="text-mute">بدل</span> <span class="font-semibold"><Name>{name(x.best!.id)}</Name></span>
                     </span>
-                    <span class="text-warn ltr">-{x.lost}</span>
+                    <span class="ltr font-bold text-warn">-{x.lost}</span>
                   </li>
                 ))}
             </ul>
           </Card>
 
-          <div class="grid grid-cols-3 gap-2">
+          <Stats cols={3} class="card">
             <Tile label="تبديلات" value={s.transfers} />
             <Tile label="خصم" value={s.hits ? `-${s.hits}` : 0} />
             <Tile label="نقط البنش" value={s.bench} />
-          </div>
+          </Stats>
 
           {s.chips.length > 0 && (
             <Card title="الشيبس اللي لعبتها">
-              <ul class="space-y-1 text-sm">
+              <ul class="divide-y divide-line text-sm">
                 {s.chips.map((c) => (
-                  <li key={c.name + c.gw}>
-                    {CHIP_AR[c.name] ?? c.name}: الجولة {c.gw}، {c.points} نقطة
+                  <li key={c.name + c.gw} class="flex items-center gap-3 py-2">
+                    <span class="grid h-8 w-8 place-items-center rounded-lg bg-brand2/12 text-brand2">
+                      <Icon name="ticket" class="h-4 w-4" />
+                    </span>
+                    <span class="flex-1 font-semibold">{CHIP_AR[c.name] ?? c.name}</span>
+                    <span class="text-mute">الجولة {c.gw}</span>
+                    <span class="w-14 text-end font-bold">{c.points} ن</span>
                   </li>
                 ))}
               </ul>
@@ -282,10 +303,13 @@ export function Season() {
         {ideas.length > 0 && (
           <ul class="mb-3 space-y-2 text-sm">
             {ideas.map((i, k) => (
-              <li key={k} class="rounded-xl bg-card2 p-2">
-                <span class="font-semibold">{CHIP_AR[i.chip] ?? i.chip}</span>
-                <span class="text-xs text-mute"> ({left[k]!.half === 1 ? `لحد الجولة ${left[k]!.stopEvent}` : `من الجولة ${SECOND_HALF_FROM}`})</span>
-                <div class={i.gw ? 'text-brand' : 'text-mute'}>{i.gw ? `الجولة ${i.gw}: ${i.why}` : i.why}</div>
+              <li key={k} class="rounded-xl border border-line bg-card2/60 p-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-semibold">{CHIP_AR[i.chip] ?? i.chip}</span>
+                  <Badge>{left[k]!.half === 1 ? `لحد الجولة ${left[k]!.stopEvent}` : `من الجولة ${SECOND_HALF_FROM}`}</Badge>
+                  {i.gw ? <Badge tone="brand">الجولة {i.gw}</Badge> : null}
+                </div>
+                <div class="mt-1 text-xs text-mute">{i.why}</div>
               </li>
             ))}
           </ul>
@@ -294,16 +318,18 @@ export function Season() {
         {special.length > 0 && (
           <ul class="divide-y divide-line text-sm">
             {special.map((c) => (
-              <li key={c.gw} class="py-1.5">
+              <li key={c.gw} class="py-2">
                 <span class="font-semibold">الجولة {c.gw}</span>
                 {c.doubles.length > 0 && (
-                  <div class="text-brand">
-                    دبل: <bdi>{c.doubles.map(team).join('، ')}</bdi>
+                  <div class="mt-1 flex flex-wrap items-center gap-1">
+                    <Badge tone="brand">دبل</Badge>
+                    <bdi class="text-sm">{c.doubles.map(team).join('، ')}</bdi>
                   </div>
                 )}
                 {c.blanks.length > 0 && (
-                  <div class="text-bad">
-                    بلانك: <bdi>{c.blanks.map(team).join('، ')}</bdi>
+                  <div class="mt-1 flex flex-wrap items-center gap-1">
+                    <Badge tone="bad">بلانك</Badge>
+                    <bdi class="text-sm">{c.blanks.map(team).join('، ')}</bdi>
                   </div>
                 )}
               </li>
@@ -311,6 +337,6 @@ export function Season() {
           </ul>
         )}
       </Card>
-    </main>
+    </Page>
   );
 }

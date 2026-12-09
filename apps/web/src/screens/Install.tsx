@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { isStandalone } from '../push';
-import { Card, Note } from '../ui';
+import { Card, Icon, Note, Page, PageHeader, type IconName } from '../ui';
 
 /** رسومات بسيطة بالـ SVG (من غير صور تقيلة) لكل خطوة، بألوان الأبلكيشن */
 const Phone = (p: { children: ComponentChildren }) => (
@@ -130,38 +130,46 @@ const STEPS: { title: string; body: ComponentChildren; art: () => preact.JSX.Ele
   { title: 'شغّل الإشعارات', body: <>جوه الأبلكيشن هيطلب منك الإشعارات: دوس <b>سماح</b>. وبعدها من الإعدادات جرّب "ابعت إشعار تجربة".</>, art: Step5 },
 ];
 
+const TIPS: [IconName, ComponentChildren][] = [
+  ['phone', 'اتأكد إنك فاتح من الأيقونة مش من Safari.'],
+  ['settings', <>إعدادات الأيفون ← الإشعارات ← <b>FPL Pro</b> ← "السماح بالإشعارات" شغال.</>],
+  ['moon', 'وضع التركيز (Focus) أو "عدم الإزعاج" ممكن يأخر الإشعارات.'],
+  ['refresh', 'لو مسحت الأيقونة ونزّلتها تاني، شغّل الإشعارات تاني من الإعدادات جوه الأبلكيشن.'],
+  ['server', 'صفحة "حالة النظام" فيها آخر إشعار اتبعت ونتيجته.'],
+];
+
 export function Install() {
   const standalone = isStandalone();
   return (
-    <main class="pt-safe space-y-3 px-4">
-      <header class="mt-2">
-        <button class="text-sm text-mute" onClick={() => history.back()}>
-          ‹ رجوع
-        </button>
-        <h1 class="text-lg font-bold">تنزيل الأبلكيشن على الأيفون</h1>
-        <p class="text-sm text-mute">على الأيفون الإشعارات بتشتغل بس لما الأبلكيشن يبقى متنزّل على الشاشة الرئيسية (iOS 16.4 أو أحدث).</p>
-      </header>
-      {standalone && <Note kind="ok">الأبلكيشن متنزّل عندك فعلًا ✅ لو الإشعارات مش واصلة، شوف آخر الصفحة.</Note>}
+    <Page>
+      <PageHeader title="تنزيل الأبلكيشن" sub="على الأيفون، في 5 خطوات" back="/settings" />
+      <Note kind="info">على الأيفون الإشعارات بتشتغل بس لما الأبلكيشن يبقى متنزّل على الشاشة الرئيسية (iOS 16.4 أو أحدث).</Note>
+      {standalone && <Note kind="ok">الأبلكيشن متنزّل عندك فعلًا. لو الإشعارات مش واصلة، شوف آخر الصفحة.</Note>}
       {STEPS.map((s, i) => {
         const Art = s.art;
         return (
-          <Card key={i} title={`${i + 1}. ${s.title}`}>
-            <Art />
+          <Card key={i}>
+            <div class="mb-3 flex items-center gap-3">
+              <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-onbrand">{i + 1}</span>
+              <h2 class="text-base font-bold">{s.title}</h2>
+            </div>
+            <div class="rounded-xl bg-card2 py-3">
+              <Art />
+            </div>
             <p class="mt-3 text-[17px] leading-7">{s.body}</p>
           </Card>
         );
       })}
-      <Card title="لو الإشعارات مش واصلة">
-        <ul class="list-disc space-y-1.5 ps-5 text-sm leading-6">
-          <li>اتأكد إنك فاتح من الأيقونة مش من Safari.</li>
-          <li>
-            إعدادات الأيفون ← الإشعارات ← <b>FPL Pro</b> ← "السماح بالإشعارات" شغال.
-          </li>
-          <li>وضع التركيز (Focus) أو "عدم الإزعاج" ممكن يأخر الإشعارات.</li>
-          <li>لو مسحت الأيقونة ونزّلتها تاني، شغّل الإشعارات تاني من الإعدادات جوه الأبلكيشن.</li>
-          <li>صفحة "حالة النظام" فيها آخر إشعار اتبعت ونتيجته.</li>
+      <Card title="لو الإشعارات مش واصلة" flush>
+        <ul class="divide-y divide-line border-t border-line">
+          {TIPS.map(([icon, t], i) => (
+            <li key={i} class="flex items-start gap-3 px-4 py-3 text-sm leading-6">
+              <Icon name={icon} class="mt-0.5 h-[18px] w-[18px] shrink-0 text-mute" />
+              <span>{t}</span>
+            </li>
+          ))}
         </ul>
       </Card>
-    </main>
+    </Page>
   );
 }

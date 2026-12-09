@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { PlayerRow, PlayerStats } from '@fpl/core';
 import { cachedGet } from '../api';
 import { useAnalysis } from '../brain';
-import { getCompare, POS_EN, price, r1, row, setCompare, STATUS_DOT, sum, toggleCompare } from '../analysisUi';
+import { getCompare, POS_EN, price, r1, row, setCompare, sum, toggleCompare } from '../analysisUi';
 import { navigate, useRoute } from '../router';
 import type { TeamView } from '../types';
-import { Btn, Card, ErrorBox, Note, Skeleton, Updated } from '../ui';
+import { Badge, Btn, Card, ErrorBox, Icon, Money, Note, Page, PageHeader, Pill, ScrollRow, Select, Skeleton, TeamTag, Updated } from '../ui';
 
 type SortKey = 'xp1' | 'xp6' | 'value' | 'owned' | 'form' | 'points' | 'xgi' | 'price' | 'net' | 'rise' | 'fall';
 
@@ -131,78 +131,81 @@ export function Players() {
   };
 
   return (
-    <main class="pt-safe space-y-3 px-4">
-      <header class="mt-2">
-        <h1 class="text-lg font-bold">كل اللعيبة</h1>
-      </header>
+    <Page>
+      <PageHeader title="كل اللعيبة" back />
 
-      <input
-        type="search"
-        value={f.q}
-        onInput={(e) => set({ q: (e.target as HTMLInputElement).value })}
-        placeholder="دوّر باسم اللاعب (بالإنجليزي)"
-        class="min-h-11 w-full rounded-xl border border-line bg-card2 px-3 text-[17px]"
-      />
-
-      <div class="flex gap-1.5 overflow-x-auto pb-1">
-        {[0, 1, 2, 3, 4].map((p) => (
-          <button key={p} onClick={() => set({ pos: p })} class={`min-h-9 shrink-0 rounded-full border px-3 text-sm ${f.pos === p ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-card2'}`}>
-            {p ? POS_EN[p] : 'الكل'}
-          </button>
-        ))}
-        <button onClick={() => set({ diff: !f.diff })} class={`min-h-9 shrink-0 rounded-full border px-3 text-sm ${f.diff ? 'border-brand2 bg-brand2/15 text-brand2' : 'border-line bg-card2'}`}>
-          ديفرنشال (&lt;{DIFF_MAX}%)
-        </button>
-        <button onClick={() => set({ avail: !f.avail })} class={`min-h-9 shrink-0 rounded-full border px-3 text-sm ${f.avail ? 'border-brand2 bg-brand2/15 text-brand2' : 'border-line bg-card2'}`}>
-          متاح بس
-        </button>
+      <div class="relative">
+        <Icon name="search" class="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-mute" />
+        <input
+          type="search"
+          value={f.q}
+          onInput={(e) => set({ q: (e.target as HTMLInputElement).value })}
+          placeholder="دوّر باسم اللاعب (بالإنجليزي)"
+          class="min-h-12 w-full rounded-xl border border-line bg-card ps-10 pe-3 text-base outline-none focus:border-brand"
+        />
       </div>
 
-      <div class="grid grid-cols-3 gap-2 text-sm">
-        <select value={f.sort} onChange={(e) => set({ sort: (e.target as HTMLSelectElement).value as SortKey })} class="min-h-10 rounded-xl border border-line bg-card2 px-2">
+      <ScrollRow>
+        {[0, 1, 2, 3, 4].map((p) => (
+          <Pill key={p} on={f.pos === p} onClick={() => set({ pos: p })}>
+            {p ? POS_EN[p] : 'الكل'}
+          </Pill>
+        ))}
+        <span class="w-px shrink-0 self-stretch bg-line" />
+        <Pill on={f.diff} onClick={() => set({ diff: !f.diff })}>
+          ديفرنشال (&lt;{DIFF_MAX}%)
+        </Pill>
+        <Pill on={f.avail} onClick={() => set({ avail: !f.avail })}>
+          متاح بس
+        </Pill>
+      </ScrollRow>
+
+      <div class="grid grid-cols-2 gap-2">
+        <Select class="col-span-2" value={f.sort} onChange={(e: Event) => set({ sort: (e.target as HTMLSelectElement).value as SortKey })} aria-label="الترتيب">
           {SORTS.map((s) => (
             <option key={s.key} value={s.key}>
-              {s.label}
+              رتّب بـ: {s.label}
             </option>
           ))}
-        </select>
-        <select value={f.team} onChange={(e) => set({ team: Number((e.target as HTMLSelectElement).value) })} class="min-h-10 rounded-xl border border-line bg-card2 px-2">
+        </Select>
+        <Select value={f.team} onChange={(e: Event) => set({ team: Number((e.target as HTMLSelectElement).value) })} aria-label="الفريق">
           <option value={0}>كل الفرق</option>
           {teams.map(([id, n]) => (
             <option key={id} value={id}>
               {n}
             </option>
           ))}
-        </select>
-        <select value={f.maxPrice} onChange={(e) => set({ maxPrice: Number((e.target as HTMLSelectElement).value) })} class="min-h-10 rounded-xl border border-line bg-card2 px-2">
+        </Select>
+        <Select value={f.maxPrice} onChange={(e: Event) => set({ maxPrice: Number((e.target as HTMLSelectElement).value) })} aria-label="السعر">
           <option value={0}>أي سعر</option>
           {[45, 50, 55, 60, 65, 70, 80, 90, 100, 120].map((p) => (
             <option key={p} value={p}>
               لحد {price(p)}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
 
-      <div class="flex flex-wrap items-center gap-1.5">
+      <ScrollRow>
         {saved.map((s) => (
-          <span key={s.name} class="flex items-center rounded-full border border-line bg-card2 text-sm">
-            <button class="min-h-9 ps-3 pe-1" onClick={() => set(s.f)}>
+          <span key={s.name} class="flex shrink-0 items-center rounded-full border border-line bg-card text-sm font-semibold">
+            <button class="press min-h-10 ps-3.5 pe-1" onClick={() => set(s.f)}>
               {s.name}
             </button>
-            <button class="min-h-9 px-2 text-mute" aria-label={`امسح ${s.name}`} onClick={() => removeSaved(s.name)}>
-              ×
+            <button class="press grid min-h-10 w-9 place-items-center text-mute" aria-label={`امسح ${s.name}`} onClick={() => removeSaved(s.name)}>
+              <Icon name="x" class="h-4 w-4" />
             </button>
           </span>
         ))}
-        <button class="min-h-9 rounded-full border border-dashed border-line px-3 text-sm text-mute" onClick={saveCurrent}>
-          + احفظ الفلتر ده
+        <button class="press inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full border border-dashed border-line2 px-3.5 text-sm font-semibold text-mute" onClick={saveCurrent}>
+          <Icon name="plus" class="h-4 w-4" />
+          احفظ الفلتر ده
         </button>
-      </div>
+      </ScrollRow>
 
       {cmp.length > 0 && (
-        <div class="flex items-center gap-2">
-          <Btn class="flex-1" onClick={() => navigate(`/compare?ids=${cmp.join(',')}`)} disabled={cmp.length < 2}>
+        <div class="pop fade-in sticky bottom-24 z-10 flex items-center gap-2 rounded-2xl border border-line bg-raise p-2">
+          <Btn class="flex-1" icon="swap" onClick={() => navigate(`/compare?ids=${cmp.join(',')}`)} disabled={cmp.length < 2}>
             قارن ({cmp.length}/3)
           </Btn>
           <Btn
@@ -222,49 +225,57 @@ export function Players() {
       {a.error && a.error !== 'pending' && <ErrorBox>{a.error}</ErrorBox>}
 
       {list.length > 0 && (
-        <Card class="!p-0">
-          <div class="flex items-center justify-between border-b border-line px-3 py-2 text-xs text-mute">
+        <Card flush>
+          <div class="flex items-center justify-between bg-card2/60 px-4 py-2 text-xs font-semibold text-mute">
             <span>{list.length} لاعب</span>
             <span>{SORTS.find((s) => s.key === f.sort)?.label}</span>
           </div>
-          <ul class="divide-y divide-line">
+          <ul class="divide-y divide-line border-t border-line">
             {list.slice(0, limit).map(({ r, v }) => {
               const id = row.id(r);
               const inCmp = cmp.includes(id);
+              const stt = row.status(r);
               return (
-                <li key={id} class="flex items-center gap-2 px-3 py-2">
+                <li key={id} class="flex items-center gap-1 pe-3">
+                  <button class="row-press flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-4 text-start" onClick={() => navigate(`/player?id=${id}`)}>
+                    <TeamTag class="w-11 shrink-0 text-center">{a.team(row.team(r))}</TeamTag>
+                    <span class="min-w-0 flex-1">
+                      <span class="flex items-center gap-1.5">
+                        <span class="truncate font-semibold">
+                          <bdi>{row.name(r)}</bdi>
+                        </span>
+                        {mine.has(id) && <Icon name="star" class="h-3.5 w-3.5 shrink-0 text-warn" fill stroke={0} />}
+                        {stt !== 'a' && <span class={`h-2 w-2 shrink-0 rounded-full ${stt === 'd' ? 'bg-warn' : 'bg-bad'}`} />}
+                      </span>
+                      <span class="flex items-center gap-1.5 text-xs text-mute">
+                        <span class="ltr">{POS_EN[row.type(r)]}</span>·<Money v={row.price(r)} />·<span class="ltr">{row.owned(r).toFixed(1)}%</span>
+                      </span>
+                    </span>
+                    <span class="ltr w-14 shrink-0 text-center">
+                      <span class="block text-lg font-bold leading-tight">{fmtMetric(v, f.sort)}</span>
+                      {f.sort !== 'xp6' && <span class="block text-[11px] text-faint">6ج {r1(sum(xp[id]))}</span>}
+                    </span>
+                  </button>
                   <button
-                    aria-label="قارن"
+                    aria-label={inCmp ? 'شيله من المقارنة' : 'ضيفه للمقارنة'}
                     onClick={() => setCmp(toggleCompare(id))}
-                    class={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border text-xs ${inCmp ? 'border-brand2 bg-brand2/20 text-brand2' : 'border-line text-mute'}`}
+                    class={`press grid h-9 w-9 shrink-0 place-items-center rounded-full border ${inCmp ? 'border-brand2/50 bg-brand2/15 text-brand2' : 'border-line text-mute'}`}
                   >
-                    {inCmp ? '✓' : '⇄'}
+                    <Icon name={inCmp ? 'check' : 'swap'} class="h-4 w-4" stroke={2.2} />
                   </button>
-                  <button class="min-w-0 flex-1 text-start" onClick={() => navigate(`/player?id=${id}`)}>
-                    <span class="block truncate font-medium">
-                      {mine.has(id) && <span class="me-1">⭐</span>}
-                      <bdi>{row.name(r)}</bdi> {STATUS_DOT[row.status(r)]}
-                    </span>
-                    <span class="block text-xs text-mute ltr text-end">
-                      {a.team(row.team(r))} · {POS_EN[row.type(r)]} · £{price(row.price(r))} · {row.owned(r).toFixed(1)}%
-                    </span>
-                  </button>
-                  <span class="w-14 text-center ltr">
-                    <span class="block text-[17px] font-semibold">{fmtMetric(v, f.sort)}</span>
-                    {f.sort !== 'xp6' && <span class="block text-[12px] text-mute">6ج {r1(sum(xp[id]))}</span>}
-                  </span>
                 </li>
               );
             })}
           </ul>
           {list.length > limit && (
-            <button class="min-h-11 w-full border-t border-line text-sm text-brand2" onClick={() => setLimit(limit + 50)}>
+            <button class="row-press flex min-h-12 w-full items-center justify-center gap-1 border-t border-line text-sm font-semibold text-brand" onClick={() => setLimit(limit + 50)}>
               اعرض أكتر
+              <Icon name="down" class="h-4 w-4" />
             </button>
           )}
         </Card>
       )}
       {a.model && <Updated at={a.model.playersAt} offline={a.offline} />}
-    </main>
+    </Page>
   );
 }

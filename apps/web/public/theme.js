@@ -7,7 +7,7 @@
     var d = document.documentElement;
     d.setAttribute('data-theme', light ? 'light' : 'dark');
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute('content', light ? '#f3f5f8' : '#0b0f14');
+    if (m) m.setAttribute('content', light ? '#f2f4f7' : '#0a0e13');
     var s = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
     if (s) s.setAttribute('content', light ? 'default' : 'black-translucent');
   } catch (e) {}

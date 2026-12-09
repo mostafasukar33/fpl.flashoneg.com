@@ -19,41 +19,60 @@
   --text-xl--line-height: 1.4;
   --text-2xl: 1.6875rem;
   --text-2xl--line-height: 1.3;
+  --text-3xl: 2.125rem;
+  --text-3xl--line-height: 1.15;
 
-  /* الألوان: الوضع الليلي هو الأساس، والنهاري تحت بيغيّر نفس المتغيرات */
-  --color-bg: #0b0f14;
-  --color-card: #121a23;
-  --color-card2: #18222d;
-  --color-line: #223040;
-  --color-ink: #e6edf3;
-  --color-mute: #8b98a5;
+  /*
+   * الألوان: الوضع الليلي هو الأساس، والنهاري تحت بيغيّر نفس المتغيرات.
+   * المستويات: bg (الخلفية) ← card (الكارت) ← card2 (جوه الكارت) ← raise (اللي مختار/مرفوع).
+   */
+  --color-bg: #0a0e13;
+  --color-card: #121920;
+  --color-card2: #1a222c;
+  --color-raise: #273340;
+  --color-line: #1f2a35;
+  --color-line2: #2c3946;
+  --color-ink: #e8edf2;
+  --color-mute: #8b97a4;
+  --color-faint: #5f6b78;
   --color-brand: #34d399;
   --color-brand2: #22d3ee;
+  --color-onbrand: #04241a;
   --color-warn: #fbbf24;
   --color-bad: #f87171;
+  --color-info: #60a5fa;
 }
 
 :root {
   color-scheme: dark;
-  --sk-a: #121a23;
-  --sk-b: #1b2631;
+  --sk-a: #141c24;
+  --sk-b: #1c2630;
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 0.025);
+  --shadow-pop: 0 10px 30px rgb(0 0 0 / 0.45);
 }
 
 /* الوضع النهاري: بيتفعل من public/theme.js قبل ما الصفحة ترسم */
 :root[data-theme='light'] {
   color-scheme: light;
-  --color-bg: #f3f5f8;
+  --color-bg: #f2f4f7;
   --color-card: #ffffff;
-  --color-card2: #eef2f6;
-  --color-line: #d9e0e8;
-  --color-ink: #111a24;
-  --color-mute: #5a6776;
+  --color-card2: #f1f4f7;
+  --color-raise: #ffffff;
+  --color-line: #e3e8ee;
+  --color-line2: #cfd7e0;
+  --color-ink: #0f1923;
+  --color-mute: #5b6877;
+  --color-faint: #8a96a3;
   --color-brand: #047857;
   --color-brand2: #0e7490;
+  --color-onbrand: #ffffff;
   --color-warn: #b45309;
   --color-bad: #dc2626;
-  --sk-a: #e9eef3;
-  --sk-b: #f7f9fb;
+  --color-info: #2563eb;
+  --sk-a: #e8edf2;
+  --sk-b: #f6f8fa;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.05);
+  --shadow-pop: 0 10px 30px rgb(16 24 40 / 0.18);
 }
 
 html,
@@ -71,6 +90,10 @@ body {
   overscroll-behavior-y: none;
   font-size: 1.0625rem;
   line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: color-mix(in srgb, var(--color-brand) 30%, transparent);
 }
 .pt-safe {
   padding-top: max(env(safe-area-inset-top), 12px);
@@ -82,6 +105,122 @@ body {
   direction: ltr;
   unicode-bidi: isolate;
 }
+
+/* الكروت: ظل خفيف في النهاري، ولمعة خفيفة جدًا في الليلي */
+.card {
+  box-shadow: var(--shadow-card);
+}
+.pop {
+  box-shadow: var(--shadow-pop);
+}
+
+/* إحساس الضغطة: أي حاجة بتتداس */
+.press {
+  transition:
+    transform 0.12s ease,
+    background-color 0.15s ease,
+    color 0.15s ease,
+    opacity 0.15s ease;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.press:active {
+  transform: scale(0.97);
+}
+.row-press {
+  transition: background-color 0.15s ease;
+}
+.row-press:active {
+  background: var(--color-card2);
+}
+:focus-visible {
+  outline: 2px solid var(--color-brand2);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+/* دخول الشاشة: ظهور ناعم */
+.page-in {
+  animation: page-in 0.22s ease-out both;
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.fade-in {
+  animation: fade-in 0.2s ease-out both;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* الصفوف اللي بتتسحب يمين وشمال: من غير scrollbar، والأطراف بتختفي بنعومة بدل ما تتقطع */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.fade-x {
+  -webkit-mask-image: linear-gradient(to left, transparent 0, #000 16px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to left, transparent 0, #000 16px, #000 calc(100% - 24px), transparent 100%);
+}
+
+/* شبكة الأرقام: خطوط رفيعة بين الخانات بدل صناديق جوه صناديق */
+.stats > * {
+  background: var(--color-card);
+}
+.stats.cols-2 > :last-child:nth-child(odd) {
+  grid-column: span 2;
+}
+.stats.cols-3 > :last-child:nth-child(3n + 1) {
+  grid-column: span 3;
+}
+.stats.cols-3 > :nth-last-child(2):nth-child(3n + 1) ~ :last-child {
+  grid-column: span 2;
+}
+
+/* الملعب: تشكيلة زي FPL */
+.pitch {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 100%, transparent 52px, rgb(255 255 255 / 0.16) 53px, rgb(255 255 255 / 0.16) 54px, transparent 55px),
+    linear-gradient(to bottom, transparent calc(100% - 1px), rgb(255 255 255 / 0.16) 0) 0 0 / 100% 100%,
+    repeating-linear-gradient(to bottom, #13704a 0, #13704a 44px, #11663f 44px, #11663f 88px);
+}
+.pitch::before {
+  content: '';
+  position: absolute;
+  inset-inline: 22%;
+  top: -1px;
+  height: 46px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-top: 0;
+}
+.pitch > * {
+  position: relative;
+}
+
+/* <details> من غير المثلث الافتراضي */
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+details[open] .rot-open {
+  transform: rotate(-90deg);
+}
+
 .skeleton {
   background: linear-gradient(90deg, var(--sk-a) 25%, var(--sk-b) 50%, var(--sk-a) 75%);
   background-size: 200% 100%;
@@ -90,5 +229,16 @@ body {
 @keyframes sk {
   to {
     background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-in,
+  .fade-in,
+  .skeleton {
+    animation: none;
+  }
+  .press:active {
+    transform: none;
   }
 }

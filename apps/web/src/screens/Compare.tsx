@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { useAnalysis } from '../brain';
 import { POS_EN, price, r1, row, setCompare, sum } from '../analysisUi';
 import { navigate, useRoute } from '../router';
-import { Card, ErrorBox, Note, Skeleton } from '../ui';
+import { Btn, Card, Empty, ErrorBox, Icon, Page, PageHeader, Skeleton, TeamTag } from '../ui';
 
 interface Line {
   label: string;
@@ -53,61 +53,68 @@ export function Compare() {
     const next = ids.filter((x) => x !== id);
     setIds(next);
     setCompare(next);
-    history.replaceState(null, '', `/compare?ids=${next.join(',')}`);
+    history.replaceState(history.state, '', `/compare?ids=${next.join(',')}`);
   };
 
   return (
-    <main class="pt-safe space-y-3 px-4">
-      <header class="mt-2">
-        <h1 class="text-lg font-bold">مقارنة لعيبة</h1>
-        <p class="text-xs text-mute">الأحسن في كل سطر بالأخضر. ضيف لعيبة من صفحة اللعيبة (⇄).</p>
-      </header>
+    <Page>
+      <PageHeader title="مقارنة لعيبة" sub="الأحسن في كل سطر بالأخضر" back="/players" />
       {a.loading && <Skeleton h="h-96" />}
       {a.error && a.error !== 'pending' && <ErrorBox>{a.error}</ErrorBox>}
       {!a.loading && rows.length < 2 && (
-        <Note>
-          اختار لاعبين أو تلاتة من{' '}
-          <button class="text-brand2 underline" onClick={() => navigate('/players')}>
+        <Card>
+          <Empty icon="swap" title="اختار لاعبين أو تلاتة" sub="من صفحة كل اللعيبة، دوس على زرار المقارنة جنب أي لاعب." />
+          <Btn kind="soft" icon="users" class="w-full" onClick={() => navigate('/players')}>
             كل اللعيبة
-          </button>
-          .
-        </Note>
+          </Btn>
+        </Card>
       )}
       {rows.length >= 1 && (
-        <Card class="!p-2">
+        <Card flush>
           <table class="w-full table-fixed text-center text-sm">
             <thead>
-              <tr>
+              <tr class="border-b border-line bg-card2">
                 <th class="w-[34%]" />
                 {rows.map((r) => (
-                  <th key={row.id(r)} class="px-1 align-top">
-                    <button class="block w-full truncate font-semibold" onClick={() => navigate(`/player?id=${row.id(r)}`)}>
-                      <bdi>{row.name(r)}</bdi>
-                    </button>
-                    <span class="block text-[13px] font-normal text-mute ltr">
-                      {a.team(row.team(r))} · {POS_EN[row.type(r)]}
+                  <th key={row.id(r)} class="px-1 pb-2 pt-3 align-top">
+                    <div class="relative">
+                      <button type="button" class="press block w-full truncate px-4 font-bold" onClick={() => navigate(`/player?id=${row.id(r)}`)}>
+                        <bdi>{row.name(r)}</bdi>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`شيل ${row.name(r)}`}
+                        onClick={() => remove(row.id(r))}
+                        class="press absolute -top-1 end-0 grid h-6 w-6 place-items-center rounded-full bg-card text-mute ring-1 ring-line"
+                      >
+                        <Icon name="x" class="h-3.5 w-3.5" stroke={2.4} />
+                      </button>
+                    </div>
+                    <span class="mt-1 flex items-center justify-center gap-1 text-xs font-normal text-mute">
+                      <TeamTag>{a.team(row.team(r))}</TeamTag>
+                      <span class="ltr">{POS_EN[row.type(r)]}</span>
                     </span>
-                    <button class="text-[13px] font-normal text-bad" onClick={() => remove(row.id(r))}>
-                      شيل
-                    </button>
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody class="divide-y divide-line">
               {lines.map((l) => {
                 const vals = rows.map((r) => l.get(r, a.stats.get(row.id(r)), a.result?.xp[row.id(r)] ?? []));
                 const nums = vals.filter((v): v is number => v !== null);
                 const best = l.info || nums.length < 2 ? null : l.low ? Math.min(...nums) : Math.max(...nums);
                 const tie = best !== null && nums.filter((v) => v === best).length === nums.length;
                 return (
-                  <tr key={l.label} class="border-t border-line">
-                    <td class="py-1.5 text-start text-xs text-mute">{l.label}</td>
-                    {vals.map((v, i) => (
-                      <td key={i} class={`ltr ${v !== null && v === best && !tie ? 'font-semibold text-brand' : ''}`}>
-                        {v === null ? '-' : l.fmt ? l.fmt(v) : v}
-                      </td>
-                    ))}
+                  <tr key={l.label}>
+                    <td class="py-2 ps-3 text-start text-xs text-mute">{l.label}</td>
+                    {vals.map((v, i) => {
+                      const win = v !== null && v === best && !tie;
+                      return (
+                        <td key={i} class="px-1 py-1">
+                          <span class={`ltr inline-block min-w-12 rounded-lg px-1.5 py-0.5 ${win ? 'bg-brand/12 font-bold text-brand' : ''}`}>{v === null ? '-' : l.fmt ? l.fmt(v) : v}</span>
+                        </td>
+                      );
+                    })}
                   </tr>
                 );
               })}
@@ -115,6 +122,6 @@ export function Compare() {
           </table>
         </Card>
       )}
-    </main>
+    </Page>
   );
 }
