@@ -32,8 +32,14 @@ export interface PlanPrefs {
 }
 
 export function planInput(team: TeamSummary, players: PlanPlayer[], gws: number[], prefs: PlanPrefs = {}, effort: 'server' | 'device' = 'device'): PlanInput {
+  // لاعب في الفريق مش في قايمة التوقعات (اتشال من اللعبة مثلًا): بيدخل بتوقع صفر عشان الحساب يكمل
+  const have = new Set(players.map((p) => p.id));
+  const POS = ['GKP', 'DEF', 'MID', 'FWD'] as const;
+  const missing: PlanPlayer[] = team.squad
+    .filter((s) => !have.has(s.id))
+    .map((s) => ({ id: s.id, name: s.name, team: s.team, pos: POS[s.elementType - 1] ?? 'MID', price: s.now, xp: gws.map(() => 0), pStart: 0, owned: 0 }));
   return {
-    players,
+    players: missing.length ? [...players, ...missing] : players,
     squad: team.squad.map((s) => ({ id: s.id, sell: s.sell })),
     bank: team.bank,
     ft: team.freeTransfers.effective,

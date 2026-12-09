@@ -7,6 +7,7 @@ import { money, STATUS_AR, type TeamSummary } from '../fpl/team';
 import type { PlayerSlim, ScoutRisk } from '../fpl/types';
 import { cairoTime } from './quiet';
 import type { AlertType } from './settings';
+import type { PlanSummary } from '../plan/build';
 
 export interface Alert {
   type: AlertType;
@@ -29,6 +30,7 @@ export interface Alert {
 export const TAGS: Record<AlertType | 'batch', string> = {
   deadline24: 'fpl-deadline',
   deadline2: 'fpl-deadline',
+  plan: 'fpl-plan',
   injury: 'fpl-injury',
   price: 'fpl-price',
   risk: 'fpl-risk',
@@ -263,6 +265,8 @@ export function buildDeadlineAlert(
   players: Map<number, PlayerSlim>,
   /** للتذكير التاني: المشاكل اللي كانت في التذكير الأول */
   previousIssues?: string[],
+  /** الخطة المقترحة (لو اتحسبت للجولة دي) */
+  plan?: PlanSummary | null,
 ): { alert: Alert; issues: string[] } {
   const at = Date.parse(deadline);
   const when = kind === 'deadline24' ? 'بكرة' : 'بعد ساعتين';
@@ -290,7 +294,13 @@ export function buildDeadlineAlert(
     if (added.length || gone.length) parts.push(`اتغير: ${[...added.map((t) => `+ ${t}`), ...gone.map((t) => `✓ ${t}`)].join(' · ')}`);
     else parts.push('مفيش جديد من امبارح');
   }
-  parts.push(`🧢 الكابتن: ${cap ? cap.name : 'اختاره'}، اتأكد منه`);
+  const p = plan && plan.gw === gw ? plan : null;
+  if (p) {
+    parts.push(planLine(p));
+    parts.push(`🧢 الكابتن: ${p.captain.name} (${p.captain.xp})، والنايب ${p.vice.name}${cap && cap.id !== p.captain.id ? ` · حاليًا ${cap.name}` : ''}`);
+    const chip = p.chips.find((c) => c.gw === gw && c.gain >= 6);
+    if (chip) parts.push(`🎟️ ${chip.chip === '3xc' ? 'التريبل كابتن' : 'الفري هيت'} الجولة دي (+${chip.gain})`);
+  } else parts.push(`🧢 الكابتن: ${cap ? cap.name : 'اختاره'}، اتأكد منه`);
 
   const detail = [
     `الديدلاين: ${cairoTime(at)} بتوقيت القاهرة.`,
@@ -298,6 +308,7 @@ export function buildDeadlineAlert(
     `البنك ${money(team.bank)} · فلوس البيع الحقيقية ${money(team.sellValue)}.`,
     issues.length ? `\nتنبيهات فريقك:\n${issues.map((i) => `• ${i.text}`).join('\n')}` : '\nفريقك كله متاح ✅',
     `\nالكابتن الحالي: ${cap?.name ?? '-'}، والنايب: ${team.squad.find((p) => p.isVice)?.name ?? '-'}.`,
+    p ? `\nالخطة: ${planLine(p)}\nالمتوقع الجولة دي: ${p.nextPoints} نقطة.` : '',
   ].join('\n');
 
   return {
@@ -313,6 +324,41 @@ export function buildDeadlineAlert(
       expiresAt: at,
     },
     issues: issueTexts,
+  };
+}
+
+/** سطر الخطة: التبديلات أو التخزين */
+export function planLine(p: PlanSummary): string {
+  if (!p.moves.length) return '💾 خزّن التبديلة';
+  const mv = p.moves.map((m) => `${m.outName} ← ${m.inName}`).join('، ');
+  return `🔁 ${mv}${p.hits ? ` (-${p.hits * 4})` : ''} · +${p.gain} على 6 جولات`;
+}
+
+// ───────────── 5) الخطة اتغيرت ─────────────
+
+/**
+ * إشعار لما الكابتن أو التبديلات المقترحة تتغير فعلًا بين حسبة والتانية.
+ * reason: سبب مختصر (زي إن الكابتن القديم بقى مشكوك فيه، أو التوقعات اتحدثت).
+ */
+export function buildPlanChangeAlert(prev: PlanSummary | null, next: PlanSummary, deadlineAt: number, reason?: string): Alert | null {
+  if (!prev || prev.gw !== next.gw) return null;
+  const movesKey = (p: PlanSummary) => p.moves.map((m) => `${m.out}>${m.in}`).sort().join(',');
+  const capChanged = prev.captain.id !== next.captain.id;
+  const movesChanged = movesKey(prev) !== movesKey(next);
+  if (!capChanged && !movesChanged) return null;
+  const lines: string[] = [];
+  if (capChanged) lines.push(`🧢 الكابتن: ${next.captain.name} (${next.captain.xp}) بدل ${prev.captain.name}`);
+  if (movesChanged) lines.push(`${planLine(next)}\nبدل: ${planLine(prev).replace(/^🔁 |^💾 /, '')}`);
+  if (reason) lines.push(`السبب: ${reason}`);
+  return {
+    type: 'plan',
+    key: `plan:${next.gw}:${next.captain.id}:${shortHash(movesKey(next))}`,
+    title: `🔄 خطة الجولة ${next.gw} اتغيرت`,
+    body: lines.join('\n'),
+    url: '/plan',
+    urgency: 'normal',
+    bypassQuiet: false,
+    expiresAt: deadlineAt,
   };
 }
 

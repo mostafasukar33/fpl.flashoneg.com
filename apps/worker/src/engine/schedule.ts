@@ -6,12 +6,12 @@
  * - fixtures / event-status / الفرق: ملفات صغيرة، كل واحد في تشغيلة.
  */
 
-export type JobName = 'deliver' | 'deadline' | 'report' | 'bootstrap' | 'teams' | 'eventStatus' | 'fixtures';
+export type JobName = 'deliver' | 'deadline' | 'report' | 'bootstrap' | 'teams' | 'eventStatus' | 'fixtures' | 'allPlayers' | 'history' | 'model' | 'plan';
 
 export interface Job {
   name: JobName;
   reason: string;
-  /** للـ deadline: النوع والجولة، وللـ teams: الفريق */
+  /** للـ deadline: النوع والجولة، وللـ teams والـ plan: الفريق، وللـ history: الجولة */
   arg?: { kind?: 'deadline24' | 'deadline2'; gw?: number; teamId?: number };
 }
 
@@ -37,7 +37,27 @@ export interface EngineState {
   reportedGw: number;
   /** الجولة الحالية (is_current) */
   currentGw: number | null;
+  /** الموديل والمساعد (المرحلة 2) */
+  brain: BrainState;
 }
+
+export interface BrainState {
+  /** آخر جولة اتضافت للمواصفات، وإمتى */
+  featuresGw: number;
+  featuresAt: number;
+  /** آخر جولة خلصت واتراجعت (finished + data_checked) */
+  lastFinishedGw: number;
+  /** آخر تحميل لكل اللعيبة (bootstrap كامل) */
+  allPlayersAt: number;
+  /** آخر تحميل لماتشات الأفق */
+  fixturesAt: number;
+  /** آخر مرة الموديل اتحسب */
+  modelAt: number;
+  /** آخر خطة لكل فريق */
+  plansAt: Record<string, number>;
+}
+
+export const EMPTY_BRAIN: BrainState = { featuresGw: 0, featuresAt: 0, lastFinishedGw: 0, allPlayersAt: 0, fixturesAt: 0, modelAt: 0, plansAt: {} };
 
 export const EMPTY_STATE: EngineState = {
   lastRun: {},
@@ -51,6 +71,7 @@ export const EMPTY_STATE: EngineState = {
   forceBootstrap: true,
   reportedGw: 0,
   currentGw: null,
+  brain: EMPTY_BRAIN,
 };
 
 const MIN = 60_000;
@@ -70,6 +91,11 @@ export const INTERVALS = {
   teamRetryStale: 2 * MIN,
   /** التذكير محتاج bootstrap أحدث من كده */
   freshForDeadline: 35 * MIN,
+  /** كل اللعيبة (للموديل): كل 6 ساعات، وقبل التذكيرات بشوية عشان الخطة تبقى طازة */
+  allPlayers: 6 * HOUR,
+  allPlayersBeforeReminders: [25 * HOUR, 3 * HOUR],
+  /** الموديل مايتحسبش أكتر من مرة كل كده (إلا لو جولة جديدة اتضافت) */
+  modelMinGap: 20 * MIN,
 } as const;
 
 const since = (s: EngineState, j: JobName, now: number) => now - (s.lastRun[j] ?? 0);
@@ -127,6 +153,34 @@ function teamDue(s: EngineState, now: number): Job | null {
   return null;
 }
 
+/** شغل الموديل والمساعد: كل اللعيبة ← التاريخ ← الموديل ← الخطط (كل واحد في تشغيلة لوحده) */
+export function brainDue(s: EngineState, now: number): Job | null {
+  const b = s.brain ?? EMPTY_BRAIN;
+  const d = upcomingDeadline(s, now);
+  let playersReason: string | null = null;
+  if (!b.allPlayersAt) playersReason = 'first';
+  else if (now - b.allPlayersAt >= INTERVALS.allPlayers) playersReason = 'interval';
+  else if (d) {
+    for (const before of INTERVALS.allPlayersBeforeReminders) {
+      const mark = d.at - before;
+      if (now >= mark && now < d.at && b.allPlayersAt < mark) playersReason = `before reminder (${before / HOUR}h)`;
+    }
+  }
+  if (playersReason) return { name: 'allPlayers', reason: playersReason };
+  if (b.featuresGw < b.lastFinishedGw) return { name: 'history', reason: `GW${b.featuresGw + 1}`, arg: { gw: b.featuresGw + 1 } };
+  if (!b.fixturesAt) return null; // لسه ماتشات الأفق متحملتش (شغلانة fixtures)
+  const inputsAt = Math.max(b.allPlayersAt, b.fixturesAt, b.featuresAt);
+  if (b.modelAt < inputsAt && (b.modelAt === 0 || now - b.modelAt >= INTERVALS.modelMinGap))
+    return { name: 'model', reason: b.modelAt ? 'new inputs' : 'first' };
+  if (b.modelAt) {
+    for (const t of s.teams) {
+      const at = b.plansAt[String(t.id)] ?? 0;
+      if (at < b.modelAt || at < t.updatedAt) return { name: 'plan', reason: at ? 'updated' : 'first', arg: { teamId: t.id } };
+    }
+  }
+  return null;
+}
+
 /** الشغلانة الجاية، أو null لو مفيش حاجة (التشغيلة تطلع على طول) */
 export function pickJob(s: EngineState, now: number, outboxDue: boolean): Job | null {
   if (outboxDue) return { name: 'deliver', reason: 'outbox' };
@@ -160,8 +214,8 @@ export function pickJob(s: EngineState, now: number, outboxDue: boolean): Job | 
   const t = teamDue(s, now);
   if (t) return t;
 
-  if (since(s, 'fixtures', now) >= INTERVALS.fixtures) return { name: 'fixtures', reason: 'interval' };
-  return null;
+  if (since(s, 'fixtures', now) >= INTERVALS.fixtures || !(s.brain ?? EMPTY_BRAIN).fixturesAt) return { name: 'fixtures', reason: 'interval' };
+  return brainDue(s, now);
 }
 
 /** أقرب وقت ممكن يبقى فيه شغل (عشان التشغيلات اللي قبله تطلع من غير ما تقرا حاجة) */
@@ -176,6 +230,9 @@ export function nextWake(s: EngineState, now: number, outboxNext: number | null)
   if (s.currentGw !== null) c.push((s.lastRun.eventStatus ?? 0) + INTERVALS.eventStatusMatches);
   for (const t of s.teams) c.push(t.updatedAt + INTERVALS.teams);
   c.push((s.lastRun.fixtures ?? 0) + INTERVALS.fixtures);
+  const b = s.brain ?? EMPTY_BRAIN;
+  c.push(b.allPlayersAt + INTERVALS.allPlayers, b.modelAt + INTERVALS.modelMinGap);
+  if (d) for (const before of INTERVALS.allPlayersBeforeReminders) c.push(d.at - before);
   const future = c.filter((x) => x > now);
   return future.length ? Math.min(...future) : now + 15 * MIN;
 }

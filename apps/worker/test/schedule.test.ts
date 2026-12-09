@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_STATE, INTERVALS, nextWake, pickJob, type EngineState } from '../src/engine/schedule';
+import { EMPTY_BRAIN, EMPTY_STATE, INTERVALS, nextWake, pickJob, type EngineState } from '../src/engine/schedule';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DL15 = Date.parse('2026-12-12T13:30:00Z');
+const FAR = Date.parse('2100-01-01T00:00:00Z');
 const base = (o: Partial<EngineState> = {}): EngineState => ({
   ...structuredClone(EMPTY_STATE),
   forceBootstrap: false,
   deadlines: [{ gw: 15, at: DL15 }, { gw: 16, at: Date.parse('2026-12-19T11:00:00Z') }],
   priceDeadlines: [Date.parse('2026-12-10T00:00:00Z'), Date.parse('2026-12-11T00:00:00Z'), Date.parse('2026-12-12T00:00:00Z')],
   currentGw: 14,
+  // الموديل والخطط "طازة" في اختبارات المرحلة 1 (ليها اختبارات لوحدها تحت)
+  brain: { ...EMPTY_BRAIN, allPlayersAt: FAR, fixturesAt: FAR, modelAt: FAR, plansAt: { '1': FAR, '7': FAR } },
   ...o,
 });
 
@@ -90,5 +93,58 @@ describe('engine schedule (PLAN §5 + D12)', () => {
     s.staleTeams = [7];
     s.teams[0]!.attemptAt = now - 3 * MIN;
     expect(pickJob(s, now, false)).toMatchObject({ name: 'teams', reason: 'stale' });
+  });
+});
+
+describe('brain jobs (phase 2): players → history → model → plans', () => {
+  const now = Date.parse('2026-12-09T12:00:00Z');
+  const base = (): EngineState => ({
+    ...structuredClone(EMPTY_STATE),
+    forceBootstrap: false,
+    lastRun: { bootstrap: now - 60_000, eventStatus: now - 60_000, fixtures: now - 60_000 },
+    deadlines: [{ gw: 15, at: Date.parse('2026-12-12T13:30:00Z') }],
+    teams: [{ id: 3502303, updatedAt: now - 60_000 }],
+    currentGw: 14,
+    brain: { ...EMPTY_BRAIN, plansAt: {} },
+  });
+  it('first: all players, then history one gameweek at a time', () => {
+    const s = base();
+    expect(pickJob(s, now, false)?.name).toBe('fixtures'); // ماتشات الأفق لسه متحملتش
+    s.brain.fixturesAt = now - 60_000;
+    expect(pickJob(s, now, false)).toMatchObject({ name: 'allPlayers', reason: 'first' });
+    s.brain.allPlayersAt = now - 60_000;
+    s.brain.lastFinishedGw = 14;
+    expect(pickJob(s, now, false)).toMatchObject({ name: 'history', arg: { gw: 1 } });
+    s.brain.featuresGw = 13;
+    expect(pickJob(s, now, false)).toMatchObject({ name: 'history', arg: { gw: 14 } });
+  });
+  it('then the model, then a plan for each team; nothing more until inputs change', () => {
+    const s = base();
+    Object.assign(s.brain, { fixturesAt: now - 120_000, allPlayersAt: now - 120_000, lastFinishedGw: 14, featuresGw: 14, featuresAt: now - 60_000 });
+    expect(pickJob(s, now, false)).toMatchObject({ name: 'model', reason: 'first' });
+    s.brain.modelAt = now - 30_000;
+    expect(pickJob(s, now, false)).toMatchObject({ name: 'plan', arg: { teamId: 3502303 } });
+    s.brain.plansAt['3502303'] = now - 10_000;
+    expect(pickJob(s, now, false)).toBeNull();
+    // الفريق اتحدث ← خطة جديدة
+    s.teams[0]!.updatedAt = now - 5_000;
+    expect(pickJob(s, now, false)?.name).toBe('plan');
+  });
+  it('the model waits 20 minutes between runs unless it never ran', () => {
+    const s = base();
+    Object.assign(s.brain, { fixturesAt: now - 60_000, allPlayersAt: now - 60_000, lastFinishedGw: 14, featuresGw: 14, featuresAt: now - 60_000, modelAt: now - 5 * 60_000, plansAt: { '3502303': now } });
+    expect(pickJob(s, now, false)).toBeNull();
+    s.lastRun.eventStatus = now + 16 * 60_000;
+    expect(pickJob(s, now + 16 * 60_000, false)).toMatchObject({ name: 'model' });
+  });
+  it('refreshes all players 25h and 3h before the deadline so the reminder has a fresh plan', () => {
+    const s = base();
+    const dl = s.deadlines[0]!.at;
+    Object.assign(s.brain, { fixturesAt: dl - 30 * 3600_000, allPlayersAt: dl - 26 * 3600_000, lastFinishedGw: 14, featuresGw: 14, modelAt: dl - 26 * 3600_000, plansAt: { '3502303': dl - 26 * 3600_000 } });
+    s.lastRun = { bootstrap: dl - 25 * 3600_000 + 60_000, eventStatus: dl - 25 * 3600_000 + 60_000, fixtures: dl - 25 * 3600_000 };
+    s.teams[0]!.updatedAt = dl - 26 * 3600_000;
+    const t = dl - 25 * 3600_000 + 2 * 60_000;
+    expect(pickJob(s, t, false)).toMatchObject({ name: 'allPlayers', reason: 'before reminder (25h)' });
+    expect(nextWake({ ...s, brain: { ...s.brain, allPlayersAt: t } }, t, null)).toBeLessThanOrEqual(dl - 24 * 3600_000);
   });
 });

@@ -36,6 +36,10 @@ const ROUTES: Record<string, string> = {
   'POST /api/inbox/read': 'inbox.read',
   'GET /api/status': 'status',
   'GET /api/team': 'team',
+  'GET /api/model': 'model',
+  'GET /api/plan': 'plan.get',
+  'PUT /api/plan': 'plan.put',
+  'GET /api/dataset': 'dataset',
 };
 
 function timingSafeEqual(a: string, b: string): boolean {
@@ -91,6 +95,12 @@ export default {
       ip: req.headers.get('CF-Connecting-IP') ?? undefined,
       ua: req.headers.get('User-Agent') ?? undefined,
     })) as unknown as ApiResult;
+    // الردود الكبيرة (الموديل والبيانات) بترجع نص جاهز من غير ما تتفك وتتجمع تاني
+    if (typeof r.raw === 'string')
+      return new Response(r.raw, {
+        status: r.status,
+        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...cors },
+      });
     return json(r.body, r.status, cors);
   },
 

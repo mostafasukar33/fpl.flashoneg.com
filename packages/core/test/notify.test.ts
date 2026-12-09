@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
+  buildPlanChangeAlert,
+  planLine,
+  type PlanSummary,
   buildDeadlineAlert,
   buildPriceAlert,
   buildReportAlert,
@@ -186,5 +189,56 @@ describe('batching', () => {
     expect(many[1]!.url).toBe('/inbox');
     expect(many[1]!.tag).toBe('fpl-batch');
     expect(composePushes([mk('injury', 'a'), mk('injury', 'c')], 2, 0)[0]!.tag).toBe('fpl-injury');
+  });
+});
+
+describe('plan in notifications (5, and 1/2 with the plan)', () => {
+  const team = buildTeamSummary({ entry: fx.entry, history: fx.history, transfers: fx.transfers, picks: fx.picks, players, boot });
+  const plan: PlanSummary = {
+    gw: 15, recommended: 'safe', hits: 0, gain: 6.4, nextPoints: 55.2, source: 'server', at: '2026-12-11T12:00:00Z', options: [],
+    moves: [{ out: 8, outName: 'Calafiori', in: 4, inName: 'Gabriel' }],
+    captain: { id: 411, name: 'Haaland', xp: 5.5 }, vice: { id: 115, name: 'De Cuyper', xp: 4.7 },
+    chips: [{ chip: '3xc', gw: 15, gain: 7.1, stopEvent: 19 }],
+  };
+  it('the 24h reminder carries the transfer, the captain and a chip worth playing', () => {
+    const { alert } = buildDeadlineAlert('deadline24', 15, '2026-12-12T13:30:00Z', team, players, undefined, plan);
+    expect(alert.body).toContain('🔁 Calafiori ← Gabriel · +6.4 على 6 جولات');
+    expect(alert.body).toContain('🧢 الكابتن: Haaland (5.5)، والنايب De Cuyper');
+    expect(alert.body).toContain('🎟️ التريبل كابتن الجولة دي (+7.1)');
+    expect(alert.detail).toContain('المتوقع الجولة دي: 55.2 نقطة');
+    expect(alert.bypassQuiet).toBe(true);
+  });
+  it('a plan for another gameweek is ignored; rolling says so', () => {
+    const { alert } = buildDeadlineAlert('deadline24', 16, '2026-12-19T11:00:00Z', team, players, undefined, plan);
+    expect(alert.body).not.toContain('Gabriel');
+    expect(planLine({ ...plan, moves: [] })).toBe('💾 خزّن التبديلة');
+    expect(planLine({ ...plan, hits: 1 })).toContain('(-4)');
+  });
+  it('notification 5 only when the captain or the transfers really change, with old/new and the reason', () => {
+    expect(buildPlanChangeAlert(null, plan, 0)).toBeNull();
+    expect(buildPlanChangeAlert(plan, { ...plan, gain: 7 }, 0)).toBeNull();
+    expect(buildPlanChangeAlert(plan, { ...plan, gw: 16 }, 0)).toBeNull();
+    const cap = buildPlanChangeAlert(plan, { ...plan, captain: { id: 99, name: 'Salah', xp: 6.1 } }, Date.parse('2026-12-12T13:30:00Z'), 'Haaland: Knock - 75%')!;
+    expect(cap.type).toBe('plan');
+    expect(cap.body).toContain('🧢 الكابتن: Salah (6.1) بدل Haaland');
+    expect(cap.body).toContain('السبب: Haaland: Knock - 75%');
+    expect(cap.url).toBe('/plan');
+    expect(cap.bypassQuiet).toBe(false);
+    const mv = buildPlanChangeAlert(plan, { ...plan, moves: [{ out: 8, outName: 'Calafiori', in: 5, inName: 'Saliba' }] }, 0)!;
+    expect(mv.body).toContain('Calafiori ← Saliba');
+    expect(mv.body).toContain('بدل: Calafiori ← Gabriel');
+    // نفس الخطة الجديدة = نفس المفتاح (منع التكرار لو رجعت واتغيرت تاني)
+    expect(buildPlanChangeAlert(plan, { ...plan, moves: [{ out: 8, outName: 'Calafiori', in: 5, inName: 'Saliba' }] }, 0)!.key).toBe(mv.key);
+  });
+  it('plan settings are validated (risk, lock/ban lists, bank reserve)', () => {
+    const s = normalizeSettings({ plan: { risk: 'bold', locked: [411, 411, 'x', 99999], banned: [5], reserve: 15 } });
+    expect(s.plan).toEqual({ risk: 'bold', locked: [411], banned: [5], reserve: 15 });
+    expect(normalizeSettings({ plan: { risk: 'crazy', reserve: 500 } }).plan).toEqual(DEFAULT_SETTINGS.plan);
+    // إعدادات قديمة من غير plan بتتكمل بالافتراضي
+    const old = structuredClone(DEFAULT_SETTINGS) as any;
+    delete old.plan;
+    delete old.notify.plan;
+    expect(normalizeSettings({}, old).plan).toEqual(DEFAULT_SETTINGS.plan);
+    expect(normalizeSettings({}, old).notify.plan).toBe(true);
   });
 });

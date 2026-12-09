@@ -1,5 +1,16 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  addGameweek,
+  buildPlanChangeAlert,
+  extractGameweek,
+  packFeatures,
+  priorFromBootstrap,
+  serverPlan,
+  slimFixture,
+  unpackFeatures,
+  type Fixture,
+  type PlanSummary,
+  type TeamMatch,
   b64uEncode,
   buildDeadlineAlert,
   buildPriceAlert,
@@ -35,15 +46,18 @@ import {
 } from '@fpl/core';
 import { VAPID_SUBJECT, type Env } from './env';
 import { FplError, fplJson, fplText } from './fpl';
-import { EMPTY_STATE, INTERVALS, nextWake, pickJob, type EngineState, type Job } from './engine/schedule';
+import { compactPlayers, expandPlayers, planPlayersFromResult, runModel, type AllPlayers, type ModelResult } from './model';
+import { EMPTY_BRAIN, EMPTY_STATE, INTERVALS, nextWake, pickJob, type EngineState, type Job } from './engine/schedule';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-export const VERSION = 'phase1-2026-12-09';
+export const VERSION = 'phase2-2026-12-09';
 
 export interface ApiResult {
   status: number;
   body: unknown;
+  /** JSON جاهز (للردود الكبيرة) */
+  raw?: string;
 }
 
 interface DeviceRow {
@@ -116,6 +130,9 @@ export class Brain extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS players (id INTEGER PRIMARY KEY, data TEXT NOT NULL, updated_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS teams (team_id INTEGER PRIMARY KEY, entry TEXT NOT NULL, history TEXT NOT NULL, transfers TEXT NOT NULL,
         picks TEXT, updated_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS gw_rows (gw INTEGER PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS plans (team_id INTEGER PRIMARY KEY, gw INTEGER NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL,
+        device_gw INTEGER, device_data TEXT, device_at INTEGER);
       CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, job TEXT NOT NULL, reason TEXT, ok INTEGER NOT NULL,
         ms INTEGER NOT NULL, note TEXT);
     `);
@@ -128,17 +145,27 @@ export class Brain extends DurableObject<Env> {
     return row ? (JSON.parse(row.v) as T) : null;
   }
 
+  private getMetaRaw(k: string): string | null {
+    return this.sql.exec<{ v: string }>('SELECT v FROM meta WHERE k = ?', k).toArray()[0]?.v ?? null;
+  }
+
   private setMeta(k: string, v: unknown): void {
+    this.setMetaRaw(k, JSON.stringify(v));
+  }
+
+  private setMetaRaw(k: string, v: string): void {
     this.sql.exec(
       'INSERT INTO meta (k, v, updated_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, updated_at = excluded.updated_at',
       k,
-      JSON.stringify(v),
+      v,
       Date.now(),
     );
   }
 
   private state(): EngineState {
-    return { ...EMPTY_STATE, ...(this.getMeta<EngineState>('engine') ?? {}) };
+    const st = { ...EMPTY_STATE, ...(this.getMeta<EngineState>('engine') ?? {}) };
+    st.brain = { ...EMPTY_BRAIN, ...(st.brain ?? {}) };
+    return st;
   }
 
   private health(): Health {
@@ -240,6 +267,12 @@ export class Brain extends DurableObject<Env> {
           st2.forceBootstrap = true;
           this.setMeta('engine', st2);
         }
+        if (JSON.stringify(s.plan) !== JSON.stringify(dev.s.plan) && s.teamId) {
+          // تفضيلات المساعد اتغيرت: الخطة تتحسب تاني
+          const st3 = this.state();
+          delete st3.brain.plansAt[String(s.teamId)];
+          this.setMeta('engine', st3);
+        }
         void st;
         await this.kick();
         return { status: 200, body: { settings: s } };
@@ -275,6 +308,14 @@ export class Brain extends DurableObject<Env> {
         return { status: 200, body: this.statusReport(dev) };
       case 'team':
         return this.teamView(dev);
+      case 'model':
+        return this.modelInputsView();
+      case 'plan.get':
+        return this.planView(dev);
+      case 'plan.put':
+        return this.planPut(dev, body);
+      case 'dataset':
+        return this.datasetView();
       case 'device.delete':
         this.sql.exec('DELETE FROM devices WHERE id = ?', dev.id);
         this.sql.exec('DELETE FROM inbox WHERE device_id = ?', dev.id);
@@ -639,6 +680,15 @@ export class Brain extends DurableObject<Env> {
       st.report = null;
     } else if (job.name === 'deliver') {
       // الـ outbox اتمسح جوه deliver، فمفيش حاجة
+    } else if (job.name === 'allPlayers') {
+      st.brain.allPlayersAt = now - INTERVALS.allPlayers + 10 * MIN; // نحاول تاني بعد 10 دقايق
+    } else if (job.name === 'history') {
+      // نعدّي الجولة دي مؤقتًا: نقلل lastFinishedGw لحد الـ allPlayers الجاي
+      st.brain.lastFinishedGw = st.brain.featuresGw;
+    } else if (job.name === 'model') {
+      st.brain.modelAt = now;
+    } else if (job.name === 'plan' && job.arg?.teamId) {
+      st.brain.plansAt[String(job.arg.teamId)] = now;
     } else {
       st.lastRun[job.name] = now;
     }
@@ -672,6 +722,14 @@ export class Brain extends DurableObject<Env> {
         return this.jobDeadline(job.arg!.kind!, job.arg!.gw!, now);
       case 'report':
         return this.jobReport(job.arg!.gw!, now);
+      case 'allPlayers':
+        return this.jobAllPlayers(now);
+      case 'history':
+        return this.jobHistory(job.arg!.gw!, now);
+      case 'model':
+        return this.jobModel(now);
+      case 'plan':
+        return this.jobPlan(job.arg!.teamId!, now);
     }
   }
 
@@ -782,22 +840,31 @@ export class Brain extends DurableObject<Env> {
 
   private async jobFixtures(now: number): Promise<string> {
     const st = this.state();
-    const events = [st.currentGw, (st.currentGw ?? 0) + 1].filter((x): x is number => !!x && x <= 38);
+    const boot = this.boot();
+    const nextGw = boot?.events.find((e) => e.is_next)?.id ?? (st.currentGw ?? 0) + 1;
+    // الجولة الحالية (للماتشات اللايف) + أفق المساعد (6 جولات من الجاية)
+    const events = [...new Set([st.currentGw, ...Array.from({ length: 6 }, (_, k) => nextGw + k)])].filter((x): x is number => !!x && x >= 1 && x <= 38);
     const windows: { start: number; end: number }[] = [];
+    const horizon: Fixture[] = [];
     for (const ev of events) {
-      const fx = await fplJson<{ kickoff_time: string | null; finished: boolean }[]>(`fixtures/?event=${ev}`);
-      for (const f of fx) if (f.kickoff_time) windows.push({ start: Date.parse(f.kickoff_time), end: Date.parse(f.kickoff_time) + 150 * MIN });
+      const fx = await fplJson<Record<string, any>[]>(`fixtures/?event=${ev}`);
+      for (const f of fx) {
+        if (f.kickoff_time && (ev === st.currentGw || ev === nextGw)) windows.push({ start: Date.parse(f.kickoff_time), end: Date.parse(f.kickoff_time) + 150 * MIN });
+        if (ev >= nextGw) horizon.push(slimFixture(f));
+      }
     }
+    this.setMeta('fx', horizon);
     const st2 = this.state();
     st2.matchWindows = windows.filter((w) => w.end > now - HOUR);
     st2.lastRun.fixtures = now;
+    st2.brain.fixturesAt = now;
     // تنضيف دوري
     this.sql.exec('DELETE FROM alert_keys WHERE created_at < ?', now - 60 * 24 * HOUR);
     this.sql.exec('DELETE FROM runs WHERE id < (SELECT MAX(id) - 500 FROM runs)');
     for (const d of this.devices())
       this.sql.exec('DELETE FROM inbox WHERE device_id = ? AND id < (SELECT MIN(id) FROM (SELECT id FROM inbox WHERE device_id = ? ORDER BY id DESC LIMIT ?))', d.id, d.id, LIMITS.inboxKeep);
     this.setMeta('engine', st2);
-    return `${windows.length} fixtures in GW${events.join(',')}`;
+    return `${windows.length} live fixtures, ${horizon.length} horizon fixtures (GW${events.join(',')})`;
   }
 
   private jobDeadline(kind: 'deadline24' | 'deadline2', gw: number, now: number): string {
@@ -810,7 +877,7 @@ export class Brain extends DurableObject<Env> {
     for (const dev of this.devices()) {
       const team = this.teamSummary(dev.s.teamId, dev.s, players);
       const prevIssues = kind === 'deadline2' ? (this.getMeta<string[]>(`dl24:${dev.id}:${gw}`) ?? undefined) : undefined;
-      const { alert, issues } = buildDeadlineAlert(kind, gw, deadline, team, players, prevIssues);
+      const { alert, issues } = buildDeadlineAlert(kind, gw, deadline, team, players, prevIssues, dev.s.teamId ? this.planFor(dev.s.teamId, gw) : null);
       if (kind === 'deadline24') this.setMeta(`dl24:${dev.id}:${gw}`, issues);
       if (this.enqueue(dev, alert, now)) n++;
     }
@@ -840,6 +907,245 @@ export class Brain extends DurableObject<Env> {
     st.report = null;
     this.setMeta('engine', st);
     return `report GW${gw}: ${n} devices`;
+  }
+
+  // ───────────────────────── الموديل والمساعد (المرحلة 2) ─────────────────────────
+
+  private allPlayers(): AllPlayers | null {
+    return this.getMeta<AllPlayers>('allPlayers');
+  }
+
+  /** bootstrap كامل (فك كامل) عشان الموديل محتاج كل اللعيبة. تشغيلة لوحدها من غير أي شغل تاني (D12) */
+  private async jobAllPlayers(now: number): Promise<string> {
+    const text = await fplText('bootstrap-static/');
+    const full = JSON.parse(text) as Record<string, any>;
+    const rows = compactPlayers(full.elements as Record<string, any>[]);
+    this.setMeta('allPlayers', { at: now, rows } satisfies AllPlayers);
+    this.setMeta('teamPrior', { ids: (full.teams as any[]).map((t) => t.id), prior: priorFromBootstrap(full.teams) });
+    this.setMeta('scoring', full.game_config?.scoring ?? null);
+    const events = full.events as { id: number; finished: boolean; data_checked: boolean; is_next: boolean; deadline_time: string }[];
+    const nextGw = events.find((e) => e.is_next)?.id;
+    // توقعات FPL الرسمية (ep_next) للجولة الجاية: بنقارن بيها دقة الموديل بعد الجولة
+    if (nextGw) this.setMeta(`ep:${nextGw}`, Object.fromEntries((full.elements as any[]).map((e) => [e.id, Number(e.ep_next) || 0])));
+    const st = this.state();
+    st.brain.allPlayersAt = now;
+    st.brain.lastFinishedGw = Math.max(0, ...events.filter((e) => e.finished && e.data_checked).map((e) => e.id));
+    this.setMeta('engine', st);
+    return `${rows.length} players, last finished GW${st.brain.lastFinishedGw}, ${text.length} bytes`;
+  }
+
+  /** جولة واحدة للتاريخ: live + ماتشات الجولة ← صفوف ← مواصفات اللعيبة وماتشات الفرق */
+  private async jobHistory(gw: number, now: number): Promise<string> {
+    const ap = this.allPlayers();
+    if (!ap) throw new Error('no players yet');
+    const info = new Map(ap.rows.map((r) => [r[0], { team: r[2], type: r[3] }]));
+    const fx = (await fplJson<Record<string, any>[]>(`fixtures/?event=${gw}`)).map(slimFixture);
+    const live = await fplJson<{ elements: any[] }>(`event/${gw}/live/`);
+    const { players, teams } = extractGameweek(gw, live, fx, info);
+    const feats = unpackFeatures(this.getMetaRaw('features'));
+    if (feats.gw >= gw) return `GW${gw} already in features`;
+    const teamFixtures = new Map<number, number>();
+    for (const f of fx) {
+      teamFixtures.set(f.home, (teamFixtures.get(f.home) ?? 0) + 1);
+      teamFixtures.set(f.away, (teamFixtures.get(f.away) ?? 0) + 1);
+    }
+    addGameweek(feats, gw, players, teamFixtures, new Map([...info].map(([id, x]) => [id, x.team])));
+    this.setMetaRaw('features', packFeatures(feats));
+    const matches = (this.getMeta<TeamMatch[]>('teamMatches') ?? []).filter((m) => m.gw !== gw);
+    matches.push(...teams);
+    this.setMeta('teamMatches', matches);
+    const past = (this.getMeta<Fixture[]>('fxPast') ?? []).filter((f) => f.event !== gw);
+    past.push(...fx);
+    this.setMeta('fxPast', past);
+    const kept = players.filter((r) => r.min > 0 || r.pts !== 0);
+    this.sql.exec('INSERT OR REPLACE INTO gw_rows (gw, data) VALUES (?, ?)', gw, JSON.stringify(kept));
+    const st = this.state();
+    st.brain.featuresGw = gw;
+    st.brain.featuresAt = now;
+    this.setMeta('engine', st);
+    return `GW${gw}: ${kept.length} player rows, ${teams.length / 2} matches`;
+  }
+
+  private modelInputs() {
+    const ap = this.allPlayers();
+    const boot = this.boot();
+    const tp = this.getMeta<{ ids: number[]; prior: Record<number, { att: number; def: number }> }>('teamPrior');
+    const fixtures = this.getMeta<Fixture[]>('fx') ?? [];
+    if (!ap || !boot || !tp) return null;
+    const nextGw = boot.events.find((e) => e.is_next)?.id;
+    if (!nextGw) return null;
+    const gws = boot.events.filter((e) => e.id >= nextGw && e.id < nextGw + 6).map((e) => ({ id: e.id, deadline: e.deadline_time }));
+    return {
+      players: ap.rows,
+      features: this.getMetaRaw('features') ?? JSON.stringify({ gw: 0, rows: [] }),
+      matches: this.getMeta<TeamMatch[]>('teamMatches') ?? [],
+      teamIds: tp.ids,
+      prior: tp.prior,
+      fixtures,
+      gws,
+      scoring: this.getMeta<Record<string, any>>('scoring'),
+      playersAt: ap.at,
+    };
+  }
+
+  /** الموديل: قوة الفرق + توقعات كل اللعيبة على الأفق. تشغيلة لوحدها */
+  private jobModel(now: number): string {
+    const inp = this.modelInputs();
+    if (!inp) throw new Error('model inputs not ready');
+    const { result } = runModel(inp, now);
+    this.setMeta('model', result);
+    // توقعاتنا للجولة الجاية (للمقارنة بالرسمي بعدين)، آخر نسخة قبل الديدلاين هي اللي بتفضل
+    this.setMeta(`ours:${result.gws[0]}`, Object.fromEntries(result.rows.map((r) => [r[0], r[6]])));
+    const st = this.state();
+    st.brain.modelAt = now;
+    this.setMeta('engine', st);
+    return `GW${result.gws.join(',')}: ${result.rows.length} players, features up to GW${result.upTo}`;
+  }
+
+  /** الخطة لفريق واحد (بتفضيلات أول جهاز عليه)، وإشعار 5 لو اتغيرت */
+  private jobPlan(teamId: number, now: number): string {
+    const model = this.getMeta<ModelResult>('model');
+    const ap = this.allPlayers();
+    if (!model || !ap) throw new Error('no model');
+    const devs = this.devices().filter((d) => d.s.teamId === teamId);
+    const prefs = devs[0]?.s.plan;
+    const team = this.teamSummary(teamId, devs[0]?.s);
+    const st0 = this.state();
+    if (!team) {
+      st0.brain.plansAt[String(teamId)] = now;
+      this.setMeta('engine', st0);
+      return `team ${teamId}: no data yet`;
+    }
+    const names = new Map(ap.rows.map((r) => [r[0], r[1]]));
+    const pp = planPlayersFromResult(model, names);
+    const plan = serverPlan(team, pp, model.gws, prefs);
+    const prev = this.sql.exec<{ data: string }>('SELECT data FROM plans WHERE team_id = ?', teamId).toArray()[0];
+    const prevPlan = prev ? (JSON.parse(prev.data) as PlanSummary) : null;
+    this.sql.exec(
+      `INSERT INTO plans (team_id, gw, data, at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(team_id) DO UPDATE SET gw = excluded.gw, data = excluded.data, at = excluded.at`,
+      teamId,
+      plan.gw,
+      JSON.stringify(plan),
+      now,
+    );
+    // إشعار 5: بس في آخر 3 أيام قبل الديدلاين، ولو الخطة اتغيرت فعلًا
+    let n = 0;
+    const dl = st0.deadlines.find((d) => d.gw === plan.gw);
+    if (dl && dl.at - now <= 72 * HOUR && dl.at > now) {
+      const reason = prevPlan ? this.planChangeReason(prevPlan, plan, pp) : undefined;
+      const alert = buildPlanChangeAlert(prevPlan, plan, dl.at, reason);
+      if (alert) for (const d of devs) if (this.enqueue(d, alert, now)) n++;
+    }
+    const st = this.state();
+    st.brain.plansAt[String(teamId)] = now;
+    this.setMeta('engine', st);
+    const mv = plan.moves.map((m) => `${m.outName}>${m.inName}`).join(',') || 'roll';
+    return `team ${teamId} GW${plan.gw}: ${mv}, C ${plan.captain.name}, +${plan.gain}${n ? `, ${n} alerts` : ''}`;
+  }
+
+  private planChangeReason(prev: PlanSummary, next: PlanSummary, pp: { id: number; name: string; xp: number[] }[]): string {
+    const pm = new Map(pp.map((p) => [p.id, p]));
+    const players = this.playersMap();
+    const why: string[] = [];
+    if (prev.captain.id !== next.captain.id) {
+      const old = players.get(prev.captain.id);
+      if (old && old.status !== 'a') why.push(`${old.web_name}: ${old.news || 'حالته اتغيرت'}`);
+      else why.push(`توقع ${prev.captain.name} بقى ${(pm.get(prev.captain.id)?.xp[0] ?? 0).toFixed(1)} بدل ${prev.captain.xp}`);
+    }
+    for (const m of prev.moves) {
+      if (next.moves.some((x) => x.in === m.in)) continue;
+      const p = players.get(m.in);
+      if (p && p.status !== 'a') why.push(`${p.web_name}: ${p.news || 'حالته اتغيرت'}`);
+    }
+    return why.slice(0, 2).join(' · ') || 'التوقعات اتحدثت';
+  }
+
+  /** الخطة اللي هتتبعت في التذكير: خطة الجهاز لو اتبعتت للجولة دي، وإلا خطة السيرفر */
+  private planFor(teamId: number, gw: number): PlanSummary | null {
+    const r = this.sql
+      .exec<{ gw: number; data: string; device_gw: number | null; device_data: string | null }>('SELECT gw, data, device_gw, device_data FROM plans WHERE team_id = ?', teamId)
+      .toArray()[0];
+    if (!r) return null;
+    if (r.device_gw === gw && r.device_data) return JSON.parse(r.device_data) as PlanSummary;
+    return r.gw === gw ? (JSON.parse(r.data) as PlanSummary) : null;
+  }
+
+  private modelInputsView(): ApiResult {
+    const inp = this.modelInputs();
+    if (!inp) return { status: 200, body: { pending: true } };
+    const st = this.state();
+    return { status: 200, body: null, raw: JSON.stringify({ ...inp, modelAt: st.brain.modelAt }) };
+  }
+
+  private planView(dev: DeviceRow & { s: DeviceSettings }): ApiResult {
+    if (!dev.s.teamId) return { status: 200, body: { pending: true } };
+    const r = this.sql
+      .exec<{ gw: number; data: string; at: number; device_gw: number | null; device_data: string | null; device_at: number | null }>('SELECT * FROM plans WHERE team_id = ?', dev.s.teamId)
+      .toArray()[0];
+    if (!r) return { status: 200, body: { pending: true } };
+    return {
+      status: 200,
+      body: { server: JSON.parse(r.data), at: r.at, device: r.device_data ? JSON.parse(r.device_data) : null, deviceAt: r.device_at },
+    };
+  }
+
+  /** الموبايل بيبعت الخطة اللي اختارها (ملخص بس) عشان التذكير يمشي عليها */
+  private planPut(dev: DeviceRow & { s: DeviceSettings }, body: any): ApiResult {
+    if (!dev.s.teamId) return { status: 400, body: { error: 'no_team' } };
+    const p = body?.plan;
+    const okId = (x: unknown) => Number.isInteger(x) && (x as number) > 0 && (x as number) < 10000;
+    const str = (x: unknown) => (typeof x === 'string' ? x.slice(0, 40) : '');
+    if (!p || !Number.isInteger(p.gw) || !p.captain || !okId(p.captain.id) || !Array.isArray(p.moves) || p.moves.length > 6)
+      return { status: 400, body: { error: 'bad_plan' } };
+    if (!p.moves.every((m: any) => okId(m?.out) && okId(m?.in))) return { status: 400, body: { error: 'bad_plan' } };
+    const clean: PlanSummary = {
+      gw: p.gw,
+      recommended: ['roll', 'safe', 'bold'].includes(p.recommended) ? p.recommended : 'safe',
+      moves: p.moves.map((m: any) => ({ out: m.out, outName: str(m.outName), in: m.in, inName: str(m.inName) })),
+      hits: Number.isInteger(p.hits) ? Math.max(0, Math.min(6, p.hits)) : 0,
+      gain: Number.isFinite(p.gain) ? Math.round(p.gain * 10) / 10 : 0,
+      captain: { id: p.captain.id, name: str(p.captain.name), xp: Number.isFinite(p.captain.xp) ? p.captain.xp : 0 },
+      vice: { id: okId(p.vice?.id) ? p.vice.id : p.captain.id, name: str(p.vice?.name), xp: Number.isFinite(p.vice?.xp) ? p.vice.xp : 0 },
+      nextPoints: Number.isFinite(p.nextPoints) ? p.nextPoints : 0,
+      options: [],
+      chips: Array.isArray(p.chips)
+        ? p.chips.slice(0, 4).map((c: any) => ({ chip: str(c?.chip), gw: Number.isInteger(c?.gw) ? c.gw : null, gain: Number.isFinite(c?.gain) ? c.gain : 0, stopEvent: Number.isInteger(c?.stopEvent) ? c.stopEvent : 0 }))
+        : [],
+      source: 'device',
+      at: new Date().toISOString(),
+    };
+    const now = Date.now();
+    const exists = this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM plans WHERE team_id = ?', dev.s.teamId).one().n;
+    if (exists) this.sql.exec('UPDATE plans SET device_gw = ?, device_data = ?, device_at = ? WHERE team_id = ?', clean.gw, JSON.stringify(clean), now, dev.s.teamId);
+    else this.sql.exec('INSERT INTO plans (team_id, gw, data, at, device_gw, device_data, device_at) VALUES (?, ?, ?, ?, ?, ?, ?)', dev.s.teamId, clean.gw, JSON.stringify(clean), 0, clean.gw, JSON.stringify(clean), now);
+    return { status: 200, body: { ok: true, plan: clean } };
+  }
+
+  /** بيانات الـ backtest للموبايل: صفوف كل جولة + ماتشات الفرق + توقعات FPL وتوقعاتنا لكل جولة */
+  private datasetView(): ApiResult {
+    const ap = this.allPlayers();
+    const tp = this.getMeta<{ ids: number[]; prior: Record<number, { att: number; def: number }> }>('teamPrior');
+    if (!ap || !tp) return { status: 200, body: { pending: true } };
+    const gws: Record<number, unknown> = {};
+    for (const r of this.sql.exec<{ gw: number; data: string }>('SELECT gw, data FROM gw_rows ORDER BY gw').toArray()) gws[r.gw] = JSON.parse(r.data);
+    const ep: Record<string, unknown> = {};
+    const ours: Record<string, unknown> = {};
+    for (const r of this.sql.exec<{ k: string; v: string }>("SELECT k, v FROM meta WHERE k LIKE 'ep:%' OR k LIKE 'ours:%'").toArray()) {
+      const [kind, gw] = r.k.split(':');
+      (kind === 'ep' ? ep : ours)[gw!] = JSON.parse(r.v);
+    }
+    const body = {
+      players: expandPlayers(ap.rows).map((p) => ({ id: p.id, team: p.team, type: p.element_type, name: p.web_name })),
+      fixtures: this.getMeta<Fixture[]>('fxPast') ?? [],
+      gws,
+      teams: this.getMeta<TeamMatch[]>('teamMatches') ?? [],
+      teamIds: tp.ids,
+      prior: tp.prior,
+      ep,
+      ours,
+    };
+    return { status: 200, body: null, raw: JSON.stringify(body) };
   }
 
   /** للأدمن: حالة المحرك كاملة */
