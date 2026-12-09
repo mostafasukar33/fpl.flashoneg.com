@@ -1,0 +1,56 @@
+@import 'tailwindcss';
+@import '@fontsource/ibm-plex-sans-arabic/400.css';
+@import '@fontsource/ibm-plex-sans-arabic/600.css';
+@import '@fontsource/ibm-plex-sans-arabic/700.css';
+
+@theme {
+  --font-sans: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --color-bg: #0b0f14;
+  --color-card: #121a23;
+  --color-card2: #18222d;
+  --color-line: #223040;
+  --color-ink: #e6edf3;
+  --color-mute: #8b98a5;
+  --color-brand: #34d399;
+  --color-brand2: #22d3ee;
+  --color-warn: #fbbf24;
+  --color-bad: #f87171;
+}
+
+:root {
+  color-scheme: dark;
+}
+html,
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  font-variant-numeric: tabular-nums;
+}
+body {
+  margin: 0;
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+}
+.pt-safe {
+  padding-top: max(env(safe-area-inset-top), 12px);
+}
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 8px);
+}
+.ltr {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.skeleton {
+  background: linear-gradient(90deg, #121a23 25%, #1b2631 50%, #121a23 75%);
+  background-size: 200% 100%;
+  animation: sk 1.3s infinite linear;
+}
+@keyframes sk {
+  to {
+    background-position: -200% 0;
+  }
+}

@@ -54,7 +54,7 @@ export default {
     const origin = req.headers.get('Origin');
     const cors = corsHeaders(origin);
     // CORS للدومين بس: أي origin تاني مرفوض (الطلبات من غير Origin زي curl بتعدّي، والتوكن هو الحماية)
-    if (origin && !cors['Access-Control-Allow-Origin']) return json({ error: 'origin_not_allowed' }, 403);
+    if (origin && origin !== url.origin && !cors['Access-Control-Allow-Origin']) return json({ error: 'origin_not_allowed' }, 403);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 
     if (p === '/api/health') return json({ ok: true, version: VERSION, now: new Date().toISOString() }, 200, cors);

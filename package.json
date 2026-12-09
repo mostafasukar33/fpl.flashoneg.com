@@ -8,8 +8,10 @@
   ],
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p packages/core && tsc -p apps/worker",
-    "deploy": "npm run -w apps/worker deploy"
+    "typecheck": "tsc -p packages/core && tsc -p apps/worker && tsc -p apps/web",
+    "build": "npm run -w apps/web build",
+    "deploy": "npm run build && npm run -w apps/worker deploy",
+    "icons": "NODE_PATH=$(npm root -g) node apps/web/scripts/icons.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260702.1",

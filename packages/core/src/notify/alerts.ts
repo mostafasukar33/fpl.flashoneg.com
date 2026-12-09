@@ -181,7 +181,7 @@ export function priceLine(m: PriceMove): string {
   if (m.sellNow === undefined || m.sellAfter === undefined) return `${base} · في المتابعة`;
   const delta = m.sellAfter - m.sellNow;
   if (delta === 0) return `${base} · مش هيأثر على فلوس بيعك (${money(m.sellNow)})`;
-  return `${base} · فلوس بيعك ${money(m.sellNow)} ← ${money(m.sellAfter)}`;
+  return `${base} · فلوس بيعك من ${money(m.sellNow)} لـ ${money(m.sellAfter)}`;
 }
 
 export function buildPriceAlert(moves: PriceMove[], priceDeadline: string): Alert | null {
@@ -240,7 +240,7 @@ export function teamIssues(team: TeamSummary, players: Map<number, PlayerSlim>, 
     if (proj && proj.likelihood <= -PRICE_LIKELIHOOD_MIN && !p.price_change_locked_until) {
       const after = sellingPrice(sp.purchase, p.now_cost - 1);
       const hurt = after < sp.sell;
-      out.push({ kind: 'price_down', level: hurt ? 'medium' : 'low', text: `${p.web_name} سعره ممكن ينزل الليلة${hurt ? ` (فلوس البيع ${money(sp.sell)} ← ${money(after)})` : ' (مش هيأثر على البيع)'}`, playerId: p.id });
+      out.push({ kind: 'price_down', level: hurt ? 'medium' : 'low', text: `${p.web_name} سعره ممكن ينزل الليلة${hurt ? ` (فلوس البيع من ${money(sp.sell)} لـ ${money(after)})` : ' (مش هيأثر على البيع)'}`, playerId: p.id });
     }
   }
   for (const c of team.chipsLeft) {

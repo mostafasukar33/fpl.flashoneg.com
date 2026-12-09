@@ -61,6 +61,7 @@ export async function proxyFpl(req: Request, path: string, ctx: ExecutionContext
   } catch {
     return json({ error: 'upstream_unreachable' }, 502);
   }
+  if (upstream.status === 404) return json({ error: 'not_found' }, 404);
   if (!upstream.ok) {
     // 503 من FPL = "The game is being updated" حوالين الديدلاين
     return json({ error: upstream.status === 503 ? 'fpl_updating' : 'upstream_error', status: upstream.status }, upstream.status === 503 ? 503 : 502);

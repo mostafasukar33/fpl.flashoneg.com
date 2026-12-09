@@ -121,7 +121,7 @@ describe('price alerts (6)', () => {
     ]);
     const a = buildPriceAlert(moves, '2026-12-10T00:00:00Z')!;
     expect(a.title).toBe('💸 B هينزل الليلة');
-    expect(a.body).toContain('فلوس بيعك 6.0 ← 5.9');
+    expect(a.body).toContain('فلوس بيعك من 6.0 لـ 5.9');
     expect(a.body).toContain('مش هيأثر على فلوس بيعك (5.1)');
     expect(a.body).toContain('في المتابعة');
     expect(a.expiresAt).toBe(Date.parse('2026-12-10T00:00:00Z'));

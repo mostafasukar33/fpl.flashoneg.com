@@ -1,0 +1,268 @@
+import { useEffect, useState } from 'preact/hooks';
+import { CHIP_AR, money, POS_AR, STATUS_AR, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
+import { ApiError, cachedGet, peekCache, setToken, type Cached } from '../api';
+import { navigate } from '../router';
+import type { TeamView } from '../types';
+import { cairo, Card, ErrorBox, fmt, Name, Skeleton, Updated } from '../ui';
+
+function useCountdown(target: number | null) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  if (!target) return null;
+  const s = Math.max(0, Math.floor((target - now) / 1000));
+  return { d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600), m: Math.floor((s % 3600) / 60), s: s % 60, total: s };
+}
+
+function Countdown(p: { gw: number; at: string }) {
+  const at = Date.parse(p.at);
+  const c = useCountdown(at)!;
+  const urgent = c.total < 6 * 3600;
+  const cells: [number, string][] = [
+    [c.d, 'يوم'],
+    [c.h, 'ساعة'],
+    [c.m, 'دقيقة'],
+    [c.s, 'ثانية'],
+  ];
+  return (
+    <section class={`rounded-2xl border p-4 ${urgent ? 'border-warn/50 bg-warn/10' : 'border-line bg-gradient-to-bl from-brand/15 to-brand2/5'}`}>
+      <div class="flex items-baseline justify-between">
+        <h2 class="font-semibold">ديدلاين الجولة {p.gw}</h2>
+        <span class="text-sm text-mute">{cairo(at)}</span>
+      </div>
+      <div class="mt-3 grid grid-cols-4 gap-2 text-center">
+        {cells.map(([v, l]) => (
+          <div key={l} class="rounded-xl bg-bg/60 py-2">
+            <div class={`text-2xl font-bold ${urgent ? 'text-warn' : ''}`}>{String(v).padStart(2, '0')}</div>
+            <div class="text-[11px] text-mute">{l}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const LEVEL: Record<TeamIssue['level'], string> = {
+  high: 'border-bad/40 bg-bad/10',
+  medium: 'border-warn/40 bg-warn/10',
+  low: 'border-line bg-card2',
+};
+const ICON: Record<TeamIssue['kind'], string> = {
+  doubt: '🚑',
+  suspended: '🟥',
+  suspension_risk: '🟨',
+  unavailable_gw: '🚫',
+  price_down: '🔻',
+  chip_expiring: '🎟️',
+  risk: '⚠️',
+};
+
+function Stat(p: { label: string; value: string; sub?: string; tone?: 'up' | 'down' }) {
+  return (
+    <div class="rounded-xl bg-card2 p-3">
+      <div class="text-xs text-mute">{p.label}</div>
+      <div class="mt-0.5 text-lg font-bold">{p.value}</div>
+      {p.sub && <div class={`text-xs ${p.tone === 'up' ? 'text-brand' : p.tone === 'down' ? 'text-bad' : 'text-mute'}`}>{p.sub}</div>}
+    </div>
+  );
+}
+
+function statusChip(p: PlayerSlim | undefined) {
+  if (!p) return null;
+  const chance = p.chance_of_playing_next_round;
+  if (p.status === 'a' && (chance === null || chance === 100)) return <span class="rounded-full bg-brand/15 px-2 text-[11px] text-brand">متاح</span>;
+  const tone = p.status === 'd' && (chance ?? 0) >= 50 ? 'bg-warn/15 text-warn' : 'bg-bad/15 text-bad';
+  return (
+    <span class={`rounded-full px-2 text-[11px] ${tone}`}>
+      {STATUS_AR[p.status] ?? p.status}
+      {chance !== null && chance < 100 ? ` ${chance}%` : ''}
+    </span>
+  );
+}
+
+function PlayerRow(p: { sp: SquadPlayer; pl: PlayerSlim | undefined; team: string }) {
+  const { sp, pl } = p;
+  return (
+    <li class="flex items-start gap-3 py-2.5">
+      <div class="grid h-9 w-11 shrink-0 place-items-center rounded-lg bg-card2 text-[11px] font-semibold text-mute">{p.team}</div>
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-semibold">
+            <Name>{sp.name}</Name>
+          </span>
+          {sp.isCaptain && <span class="rounded bg-brand px-1.5 text-[11px] font-bold text-bg">C</span>}
+          {sp.isVice && <span class="rounded bg-card2 px-1.5 text-[11px] font-bold">V</span>}
+          {statusChip(pl)}
+        </div>
+        <div class="text-xs text-mute">
+          {POS_AR[sp.elementType]} · السعر {money(sp.now)} · البيع <span class={sp.sell < sp.now ? 'text-warn' : ''}>{money(sp.sell)}</span>
+          {sp.purchase !== sp.now && <> · اشتريته {money(sp.purchase)}</>}
+        </div>
+        {pl?.news && <div class="mt-0.5 text-xs text-warn/90"><bdi>{pl.news}</bdi></div>}
+      </div>
+      <div class="text-end">
+        <div class="font-bold">{pl?.event_points ?? sp.eventPoints}</div>
+        <div class="text-[10px] text-mute">آخر جولة</div>
+      </div>
+    </li>
+  );
+}
+
+export function Home() {
+  const [res, setRes] = useState<Cached<TeamView> | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function load() {
+    setBusy(true);
+    try {
+      const r = await cachedGet<TeamView>('/api/team');
+      setRes(r);
+      setErr('');
+      return r;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        setToken(null);
+        navigate('/onboarding', true);
+      } else setErr('مش قادر أجيب البيانات دلوقتي');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    peekCache<TeamView>('/api/team').then((c) => c && setRes((r) => r ?? { ...c, offline: false }));
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      const r = await load();
+      // فريق جديد: السيرفر بيجهز البيانات في ثواني
+      if (r?.data.pending && tries++ < 15) timer = setTimeout(poll, 4000);
+    };
+    poll();
+    return () => clearTimeout(timer);
+  }, []);
+
+  const v = res?.data;
+  if (!v || v.pending) {
+    return (
+      <main class="pt-safe space-y-3 px-4">
+        <h1 class="mt-2 text-lg font-bold">FPL Pro</h1>
+        {v?.next && <Countdown gw={v.next.id} at={v.next.deadline_time} />}
+        {err ? <ErrorBox>{err}</ErrorBox> : <p class="text-sm text-mute">بنجهّز بيانات فريقك… ثواني.</p>}
+        <Skeleton h="h-28" />
+        <Skeleton h="h-40" />
+        <Skeleton h="h-72" />
+      </main>
+    );
+  }
+
+  const t = v.team;
+  const rankDelta = t.lastOverallRank && t.overallRank ? t.lastOverallRank - t.overallRank : null;
+  const starters = t.squad.filter((p) => p.position <= 11);
+  const bench = t.squad.filter((p) => p.position > 11);
+  const ft = t.freeTransfers;
+  const leagues = t.leagues.filter((l) => !v.followed || v.followed.includes(l.id));
+
+  return (
+    <main class="pt-safe space-y-3 px-4">
+      <header class="mt-2 flex items-center justify-between">
+        <div>
+          <h1 class="text-lg font-bold">{t.name}</h1>
+          <p class="text-xs text-mute">
+            <bdi>{t.manager}</bdi> · الجولة {t.event}
+          </p>
+        </div>
+        <button onClick={load} disabled={busy} class="min-h-11 min-w-11 rounded-xl border border-line bg-card px-3 text-sm text-mute" aria-label="تحديث">
+          <span class={busy ? 'inline-block animate-spin' : ''}>↻</span>
+        </button>
+      </header>
+
+      {v.next && <Countdown gw={v.next.id} at={v.next.deadline_time} />}
+
+      <Card title="تنبيهات فريقي" id="alerts">
+        {v.issues.length ? (
+          <ul class="space-y-2">
+            {v.issues.map((i, n) => (
+              <li key={n} class={`flex gap-2 rounded-xl border p-2.5 text-sm ${LEVEL[i.level]}`}>
+                <span>{ICON[i.kind]}</span>
+                <span class="flex-1">
+                  <bdi>{i.text}</bdi>
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p class="text-sm text-mute">كله تمام، مفيش تنبيهات ✅</p>
+        )}
+      </Card>
+
+      <Card title="فريقي بالأرقام">
+        <div class="grid grid-cols-2 gap-2">
+          <Stat label={`نقط الجولة ${t.event}`} value={fmt(t.eventPoints)} sub={v.current ? `المتوسط ${v.current.average_entry_score}` : undefined} tone={v.current && t.eventPoints >= v.current.average_entry_score ? 'up' : 'down'} />
+          <Stat label="المجموع" value={fmt(t.totalPoints)} />
+          <Stat label="الترتيب العام" value={fmt(t.overallRank)} sub={rankDelta ? `${rankDelta > 0 ? '⬆' : '⬇'} ${fmt(Math.abs(rankDelta))}` : undefined} tone={rankDelta ? (rankDelta > 0 ? 'up' : 'down') : undefined} />
+          <Stat label={`تبديلات مجانية (ج${ft.forEvent})`} value={String(ft.effective)} sub={ft.override !== null ? `يدوي (المحسوب ${ft.computed})` : 'محسوبة من سجلّك'} />
+          <Stat label="قيمة الفريق" value={money(t.value)} />
+          <Stat label="البنك" value={money(t.bank)} />
+          <Stat label="فلوس البيع الحقيقية" value={money(t.sellValue)} sub="لو بعت الكل + البنك" />
+          <Stat label="الشيبس الباقية" value={t.chipsLeft.length ? t.chipsLeft.map((c) => CHIP_AR[c.name] ?? c.name).join('، ') : 'مفيش'} sub={t.chipsLeft[0] ? `لحد الجولة ${t.chipsLeft[0].stopEvent}` : undefined} />
+        </div>
+      </Card>
+
+      {leagues.length > 0 && (
+        <Card title="دورياتي">
+          <ul class="divide-y divide-line">
+            {leagues.map((l) => (
+              <li key={l.id} class="flex items-center justify-between py-2 text-sm">
+                <span class="truncate">
+                  <bdi>{l.name}</bdi>
+                </span>
+                <span class="shrink-0 font-semibold">
+                  {fmt(l.rank)}
+                  <span class="text-mute">/{fmt(l.size)}</span>
+                  {l.lastRank && l.rank && l.lastRank !== l.rank && <span class={`ms-1 text-xs ${l.rank < l.lastRank ? 'text-brand' : 'text-bad'}`}>{l.rank < l.lastRank ? '⬆' : '⬇'}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      <Card title="الفريق" id="team" action={<span class="text-xs text-mute">تشكيلة الجولة {t.event}</span>}>
+        <ul class="divide-y divide-line">
+          {starters.map((sp) => (
+            <PlayerRow key={sp.id} sp={sp} pl={v.players[sp.id]} team={v.teams[sp.team] ?? ''} />
+          ))}
+        </ul>
+        <h3 class="mt-3 border-t border-line pt-3 text-sm text-mute">البنش</h3>
+        <ul class="divide-y divide-line opacity-90">
+          {bench.map((sp) => (
+            <PlayerRow key={sp.id} sp={sp} pl={v.players[sp.id]} team={v.teams[sp.team] ?? ''} />
+          ))}
+        </ul>
+      </Card>
+
+      {v.watchlist.length > 0 && (
+        <Card title="قايمة المتابعة">
+          <ul class="divide-y divide-line">
+            {v.watchlist.map((p) => (
+              <li key={p.id} class="flex items-center justify-between py-2 text-sm">
+                <span>
+                  <Name>{p.web_name}</Name> <span class="text-xs text-mute">{v.teams[p.team]}</span>
+                </span>
+                <span class="flex items-center gap-2">
+                  {statusChip(p)} <span class="font-semibold">{money(p.now_cost)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      <Updated at={res.at} offline={res.offline} />
+    </main>
+  );
+}

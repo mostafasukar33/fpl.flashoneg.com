@@ -1,0 +1,78 @@
+// Screenshots للموبايل: 390×844 و deviceScaleFactor 2 (من غير preset أيفون).
+// التشغيل: BASE=https://... TOKEN=... OUT=dir SCALE=2 node apps/web/scripts/screens.mjs
+// TOKEN اختياري: لو موجود الشاشات بتتصور بجهاز متسجل، والـ onboarding دايمًا بجهاز جديد من غير تسجيل.
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const BASE = process.env.BASE ?? 'http://localhost:8787';
+const OUT = process.env.OUT ?? 'screenshots';
+const SCALE = Number(process.env.SCALE ?? 2);
+const TEAM = process.env.TEAM ?? '3502303';
+mkdirSync(OUT, { recursive: true });
+
+const browser = await chromium.launch();
+const ctxOpts = { viewport: { width: 390, height: 844 }, deviceScaleFactor: SCALE, locale: 'ar-EG', timezoneId: 'Africa/Cairo', serviceWorkers: 'block' };
+const errors = [];
+
+async function shot(page, name) {
+  await page.waitForTimeout(600);
+  // اللي بيظهر على الشاشة (390×844) زي الموبايل بالظبط
+  await page.screenshot({ path: `${OUT}/${name}.png` });
+  // والصفحة كلها، من غير التاب بار الثابت عشان ميطلعش في النص
+  await page.addStyleTag({ content: 'nav{display:none!important}' });
+  await page.screenshot({ path: `${OUT}/${name}-full.png`, fullPage: true });
+  await page.evaluate(() => document.querySelectorAll('style').forEach((s) => s.textContent?.includes('nav{display:none') && s.remove()));
+  console.log('saved', name);
+}
+
+// 1) Onboarding: جهاز جديد، بنكتب الـ Team ID ونستنى المعاينة (من غير ما نسجّل)
+{
+  const ctx = await browser.newContext(ctxOpts);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`onboarding: ${e.message}`));
+  await page.goto(BASE + '/');
+  await page.waitForURL('**/onboarding');
+  await page.fill('input[inputmode=numeric]', TEAM);
+  await page.waitForSelector('text=ده فريقي، كمّل');
+  await page.waitForTimeout(1500);
+  await shot(page, '1-onboarding');
+  await ctx.close();
+}
+
+if (process.env.TOKEN) {
+  const ctx = await browser.newContext(ctxOpts);
+  await ctx.addInitScript((t) => {
+    localStorage.setItem('fpl.token', t);
+  }, process.env.TOKEN);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(`app: ${e.message}`));
+  page.on('console', (m) => m.type() === 'error' && errors.push(`console: ${m.text()}`));
+
+  await page.goto(BASE + '/');
+  await page.waitForSelector('text=فريقي بالأرقام', { timeout: 60_000 });
+  await shot(page, '2-home');
+
+  await page.goto(BASE + '/settings');
+  await page.waitForSelector('text=أنواع الإشعارات');
+  await page.waitForTimeout(1200);
+  await shot(page, '3-settings');
+
+  await page.goto(BASE + '/inbox');
+  await page.waitForSelector('main h1');
+  await page.waitForTimeout(1200);
+  const first = page.locator('li[id^=n] button').first();
+  if (await first.count()) await first.click();
+  await shot(page, '4-inbox');
+
+  await page.goto(BASE + '/status');
+  await page.waitForSelector('text=آخر التشغيلات');
+  await shot(page, '5-status');
+  await ctx.close();
+}
+
+await browser.close();
+if (errors.length) {
+  console.log('ERRORS:\n' + errors.join('\n'));
+  process.exitCode = 1;
+}

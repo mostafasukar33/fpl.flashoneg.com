@@ -525,6 +525,7 @@ export class Brain extends DurableObject<Env> {
         team,
         issues: teamIssues(team, players, next?.id ?? team.event + 1),
         players: squadPlayers,
+        followed: dev.s.leagues,
         watchlist: watch,
         teams: Object.fromEntries(boot.teams.map((t) => [t.id, t.short_name])),
         next,
