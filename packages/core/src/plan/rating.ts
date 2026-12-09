@@ -1,0 +1,380 @@
+/**
+ * تقييم الفريق (جلسة "تقييم الفريق"):
+ *  - الرقم الكلي من 100 = نقط أحسن 11 لفريقك (بالكابتن) على الأفق بالأوزان ÷ نقط أحسن 15 ممكن تتبني بنفس فلوسك
+ *    (فلوس البيع + البنك) بالـ MILP (`bestSquad`). لو مفيش solver: greedy، والنتيجة "تقريبي".
+ *  - قدام الفريق "النمطي" (أكتر 15 لاعب اختيارًا في حدود نفس الفلوس والمراكز و3 من كل فريق).
+ *  - كل خط (الحارس، والدفاع، والوسط، والهجوم) قدام أحسن خط بنفس فلوس الخط ده.
+ *  - نقط الضعف: اللعيبة اللي تبديلهم بأحسن واحد بفلوسهم بيعلّي نقط الفريق أكتر، ولكل واحد السبب.
+ *  - البنش، والاعتماد على كابتن واحد، وصعوبة الماتشات، والفلوس.
+ *
+ * الحسبة دي مبتغيرش أي حاجة في المساعد ولا الخطة: بتقرا التوقعات وبس.
+ */
+import type { Position } from '../scoring/points';
+import { bestLineup, HORIZON_WEIGHTS, type PlanPlayer } from './solver';
+import { bestSquad } from './chips';
+import type { LpSolver } from './milp';
+import { fdrScore, type FdrRow } from '../analysis/analysis';
+
+/**
+ * طرق الحساب اللي اتجربت في (ب):
+ *  - ratio: نسبة نقط فريقك من نقط الأحسن، بأوزان الأفق العادية (1، 0.9، ... 0.5).
+ *  - diff: الفرق بالنقط قدام الأحسن (100 + الفرق).
+ *  - ratioSteep: نفس النسبة، بس الجولات البعيدة وزنها أقل (1، 0.75، 0.55، 0.4، 0.3، 0.2).
+ */
+export type RatingMethod = 'ratio' | 'diff' | 'ratioSteep';
+export const RATING_WEIGHTS: Record<RatingMethod, number[]> = {
+  ratio: HORIZON_WEIGHTS,
+  diff: HORIZON_WEIGHTS,
+  ratioSteep: [1, 0.75, 0.55, 0.4, 0.3, 0.2],
+};
+/** الطريقة اللي دخلت الأبلكيشن (اتختارت بالأرقام في `npm run rating-check`، الجدول في docs/MODEL.md) */
+export const RATING_METHOD: RatingMethod = 'ratio';
+
+export type WeakReason = 'injury' | 'blank' | 'fixtures' | 'overpriced' | 'falling' | 'better';
+
+export interface RatingInput {
+  players: PlanPlayer[];
+  /** الفريق بفلوس البيع */
+  squad: { id: number; sell: number }[];
+  bank: number;
+  gws: number[];
+  method?: RatingMethod;
+  solver?: LpSolver | null;
+  /** ميل السعر الليلة: موجب = هيعلى، سالب = هينزل (توقع FPL، D26). 0 أو مش موجود = ثابت */
+  priceTrend?: Map<number, number>;
+  /** عدد ماتشات كل فريق في كل جولة (البلانك والدبل) */
+  fixtureCount?: Record<number, Record<number, number>>;
+  /** سهولة ماتشات كل فريق في الأفق (0 أصعب، 1 أسهل)، من جدول الصعوبة بتاعنا (`fixtureEase`) */
+  ease?: Map<number, { att: number; def: number }>;
+  /** الرقم الكلي بس (للتجارب): من غير الخطوط ونقط الضعف والبنش */
+  light?: boolean;
+}
+
+export interface LineRating {
+  pos: Position;
+  /** من 100 */
+  score: number;
+  pts: number;
+  bestPts: number;
+  /** فلوس الخط (فلوس البيع) */
+  budget: number;
+  /** عدد الأساسيين اللي اتقارنوا (من تشكيلتك في الجولة الجاية) */
+  starters: number;
+  players: number[];
+  /** أحسن خط بنفس الفلوس (الأساسيين بس) */
+  best: number[];
+}
+
+export interface WeakSpot {
+  id: number;
+  /** النقط اللي فريقك بيخسرها على الأفق (بالأوزان) قدام أحسن بديل بفلوسه */
+  loss: number;
+  reasons: WeakReason[];
+  /** أحسن بديل بنفس الفلوس */
+  better: number | null;
+}
+
+export interface TeamRating {
+  /** من 100 */
+  score: number;
+  /** بالـ MILP (true) ولا greedy (تقريبي) */
+  exact: boolean;
+  method: RatingMethod;
+  /** نقط أحسن 11 لفريقك (بالكابتن) على الأفق بالأوزان */
+  teamPts: number;
+  bestPts: number;
+  bestSquad: number[];
+  /** الفلوس كلها: فلوس البيع + البنك */
+  budget: number;
+  /** مجموع النقط المتوقعة على الأفق من غير أوزان (للعرض) */
+  teamRaw: number;
+  bestRaw: number;
+  typical: { pts: number; diff: number; squad: number[]; score: number } | null;
+  lines: LineRating[];
+  weak: WeakSpot[];
+  bench: { ids: number[]; pts: number; bestPts: number; score: number; best: number[] } | null;
+  captain: { perGw: { gw: number; first: number; second: number; firstXp: number; secondXp: number; gap: number }[]; avgGap: number; reliant: boolean; mainId: number } | null;
+  fixtures: { score: number; blanks: number; doubles: number } | null;
+  money: { value: number; sell: number; bank: number; rising: number[]; falling: number[] };
+}
+
+const POS: Position[] = ['GKP', 'DEF', 'MID', 'FWD'];
+const COUNT: Record<Position, number> = { GKP: 2, DEF: 5, MID: 5, FWD: 3 };
+
+/** نقط أحسن 11 (بالكابتن) لفريق على الأفق بالأوزان */
+export function squadPoints(squad: number[], weights: number[], xpOf: (id: number, g: number) => number, posOf: (id: number) => Position): number {
+  let v = 0;
+  for (let g = 0; g < weights.length; g++) if (weights[g]) v += weights[g]! * bestLineup(squad, g, xpOf, posOf).points;
+  return v;
+}
+
+/** سهولة ماتشات كل فريق على أول n جولة: ترتيبه بين الفرق من 0 (أصعب) لـ 1 (أسهل)، للهجوم والدفاع */
+export function fixtureEase(fdr: FdrRow[], n: number): Map<number, { att: number; def: number }> {
+  const rank = (kind: 'att' | 'def') => {
+    const s = fdr.map((r) => ({ team: r.team, v: fdrScore(r, n, kind) })).sort((a, b) => a.v - b.v);
+    return new Map(s.map((x, k) => [x.team, s.length > 1 ? k / (s.length - 1) : 0.5]));
+  };
+  const a = rank('att');
+  const d = rank('def');
+  return new Map(fdr.map((r) => [r.team, { att: a.get(r.team)!, def: d.get(r.team)! }]));
+}
+
+/** الفريق "النمطي": أكتر 15 اختيارًا (الملكية) في حدود الفلوس والمراكز و3 من كل فريق */
+export function typicalSquad(players: PlanPlayer[], budget: number): number[] {
+  const byPrice = [...players].sort((a, b) => a.price - b.price);
+  // أرخص طريقة نكمّل بيها الأماكن الفاضية (بقاعدة 3 من كل فريق ومن غير اللي اخترناهم)
+  const fillCost = (need: Record<Position, number>, counts: Map<number, number>, taken: Set<number>) => {
+    const n = { ...need };
+    const c = new Map(counts);
+    let cost = 0;
+    let left = POS.reduce((a, pos) => a + n[pos], 0);
+    for (const p of byPrice) {
+      if (!left) break;
+      if (n[p.pos] <= 0 || taken.has(p.id) || (c.get(p.team) ?? 0) >= 3) continue;
+      n[p.pos]--;
+      left--;
+      cost += p.price;
+      c.set(p.team, (c.get(p.team) ?? 0) + 1);
+    }
+    return left ? Infinity : cost;
+  };
+  const need: Record<Position, number> = { ...COUNT };
+  const counts = new Map<number, number>();
+  const taken = new Set<number>();
+  let spent = 0;
+  for (const p of [...players].sort((a, b) => b.owned - a.owned || b.price - a.price)) {
+    if (need[p.pos] <= 0 || (counts.get(p.team) ?? 0) >= 3) continue;
+    need[p.pos]--;
+    counts.set(p.team, (counts.get(p.team) ?? 0) + 1);
+    taken.add(p.id);
+    if (spent + p.price + fillCost(need, counts, taken) <= budget) {
+      spent += p.price;
+      if (taken.size === 15) break;
+      continue;
+    }
+    need[p.pos]++;
+    counts.set(p.team, counts.get(p.team)! - 1);
+    taken.delete(p.id);
+  }
+  return [...taken];
+}
+
+/** أحسن k لاعبين (بقيمتهم) من مرشحين في حدود فلوس (knapsack بالظبط على الفلوس بالعشرات) */
+function bestK(cands: { id: number; cost: number; v: number }[], k: number, budget: number): { v: number; ids: number[] } {
+  if (k <= 0) return { v: 0, ids: [] };
+  const B = Math.max(0, Math.floor(budget));
+  // dp[j][b] = أحسن قيمة لـ j لاعب بفلوس b بالظبط أو أقل
+  const NEG = -1e9;
+  let dp: Float64Array[] = Array.from({ length: k + 1 }, (_, j) => new Float64Array(B + 1).fill(j === 0 ? 0 : NEG));
+  const choice: Int32Array[][] = [];
+  cands.forEach((c, i) => {
+    const nd = dp.map((row) => row.slice());
+    const ch = Array.from({ length: k + 1 }, () => new Int32Array(B + 1).fill(-1));
+    for (let j = 1; j <= k; j++)
+      for (let b = c.cost; b <= B; b++) {
+        const v = dp[j - 1]![b - c.cost]! + c.v;
+        if (v > nd[j]![b]!) {
+          nd[j]![b] = v;
+          ch[j]![b] = i;
+        }
+      }
+    choice.push(ch);
+    dp = nd;
+  });
+  let bestB = -1;
+  for (let b = 0; b <= B; b++) if (dp[k]![b]! > NEG / 2 && (bestB < 0 || dp[k]![b]! > dp[k]![bestB]!)) bestB = b;
+  if (bestB < 0) return { v: 0, ids: [] };
+  // نرجع ورا عشان نعرف مين اتختار
+  const ids: number[] = [];
+  let j = k;
+  let b = bestB;
+  for (let i = cands.length - 1; i >= 0 && j > 0; i--) {
+    if (choice[i]![j]![b] === i) {
+      ids.push(cands[i]!.id);
+      b -= cands[i]!.cost;
+      j--;
+    }
+  }
+  return { v: dp[k]![bestB]!, ids };
+}
+
+export function rateTeam(i: RatingInput): TeamRating {
+  const method = i.method ?? RATING_METHOD;
+  const weights = RATING_WEIGHTS[method].slice(0, i.gws.length);
+  const pm = new Map(i.players.map((p) => [p.id, p]));
+  const xpOf = (id: number, g: number) => pm.get(id)?.xp[g] ?? 0;
+  const posOf = (id: number) => pm.get(id)?.pos ?? 'MID';
+  const sell = new Map(i.squad.map((s) => [s.id, s.sell]));
+  const ids = i.squad.map((s) => s.id);
+  const budget = i.bank + i.squad.reduce((a, s) => a + s.sell, 0);
+  const costOf = (p: PlanPlayer) => sell.get(p.id) ?? p.price;
+  const hz = (id: number) => weights.reduce((a, w, g) => a + w * xpOf(id, g), 0);
+  const raw = (sq: number[]) => squadPoints(sq, i.gws.map(() => 1), xpOf, posOf);
+
+  const teamPts = squadPoints(ids, weights, xpOf, posOf);
+  const best = bestSquad(i.players, { budget, weights, costOf }, i.solver);
+  let bestPts = squadPoints(best.squad, weights, xpOf, posOf);
+  let bestIds = best.squad;
+  // الأحسن عمره ما يقل عن فريقك نفسه (فريقك ممكن يتبني بنفس الفلوس)
+  if (teamPts > bestPts) {
+    bestPts = teamPts;
+    bestIds = ids;
+  }
+  const score = method === 'diff' ? Math.max(0, 100 + (teamPts - bestPts)) : bestPts > 0 ? Math.min(100, (100 * teamPts) / bestPts) : 0;
+
+  const money = {
+    value: ids.reduce((a, id) => a + (pm.get(id)?.price ?? 0), 0),
+    sell: budget - i.bank,
+    bank: i.bank,
+    rising: ids.filter((id) => (i.priceTrend?.get(id) ?? 0) > 0),
+    falling: ids.filter((id) => (i.priceTrend?.get(id) ?? 0) < 0),
+  };
+  const out: TeamRating = {
+    score, exact: best.exact, method, teamPts, bestPts, bestSquad: bestIds, budget, teamRaw: raw(ids), bestRaw: raw(bestIds),
+    typical: null, lines: [], weak: [], bench: null, captain: null, fixtures: null, money,
+  };
+  if (i.light) return out;
+
+  // ── الفريق النمطي ──
+  const typ = typicalSquad(i.players, budget);
+  if (typ.length === 15) {
+    const t = squadPoints(typ, weights, xpOf, posOf);
+    out.typical = { pts: t, diff: teamPts - t, squad: typ, score: bestPts > 0 ? Math.min(100, (100 * t) / bestPts) : 0 };
+  }
+
+  // ── الخطوط ──
+  const lu0 = bestLineup(ids, 0, xpOf, posOf);
+  const byPos = new Map<Position, PlanPlayer[]>();
+  for (const p of i.players) (byPos.get(p.pos) ?? byPos.set(p.pos, []).get(p.pos)!).push(p);
+  const priced = (p: PlanPlayer) => ({ id: p.id, cost: costOf(p), v: hz(p.id) });
+  for (const pos of POS) {
+    const mine = ids.filter((id) => posOf(id) === pos);
+    const k = Math.max(1, lu0.xi.filter((id) => posOf(id) === pos).length);
+    const lineBudget = mine.reduce((a, id) => a + (sell.get(id) ?? 0), 0);
+    const all = byPos.get(pos) ?? [];
+    // البنش في الخط: أرخص لعيبة في المركز (عشان الأحسن يتبني بنفس فلوس الخط كله)
+    const fodder = all.map((p) => p.price).sort((a, b) => a - b).slice(0, COUNT[pos] - k).reduce((a, b) => a + b, 0);
+    const cands = [...all].sort((a, b) => hz(b.id) - hz(a.id)).slice(0, 45);
+    for (const id of mine) if (!cands.some((c) => c.id === id) && pm.get(id)) cands.push(pm.get(id)!);
+    const bk = bestK(cands.map(priced), k, lineBudget - fodder);
+    const mineTop = [...mine].sort((a, b) => hz(b) - hz(a)).slice(0, k);
+    const pts = mineTop.reduce((a, id) => a + hz(id), 0);
+    const bestLine = Math.max(bk.v, pts);
+    out.lines.push({ pos, score: bestLine > 0 ? Math.min(100, (100 * pts) / bestLine) : 100, pts, bestPts: bestLine, budget: lineBudget, starters: k, players: mine, best: bk.v >= pts ? bk.ids : mineTop });
+  }
+
+  // ── نقط الضعف: أحسن بديل بفلوس اللاعب (فلوس بيعه + البنك)، والمكسب على نقط الفريق كله ──
+  const teamCount = new Map<number, number>();
+  for (const id of ids) teamCount.set(pm.get(id)?.team ?? -1, (teamCount.get(pm.get(id)?.team ?? -1) ?? 0) + 1);
+  const inSquad = new Set(ids);
+  const blanksOf = (team: number) => (i.fixtureCount ? i.gws.filter((g) => i.fixtureCount![g] && (i.fixtureCount![g]![team] ?? 0) === 0).length : 0);
+  // متوسط متوقع اللعيبة اللي في نفس السعر تقريبًا (±0.5 مليون) ونفس المركز: عشان "غالي على متوقعه"
+  const peerHz = (p: PlanPlayer) => {
+    const peers = (byPos.get(p.pos) ?? []).filter((q) => Math.abs(q.price - p.price) <= 5 && q.pStart >= 0.5).map((q) => hz(q.id)).sort((a, b) => a - b);
+    return peers.length >= 3 ? peers[Math.floor(peers.length / 2)]! : null;
+  };
+  const weak: WeakSpot[] = [];
+  for (const id of ids) {
+    const p = pm.get(id);
+    if (!p) continue;
+    const money = (sell.get(id) ?? p.price) + i.bank;
+    const alts = (byPos.get(p.pos) ?? [])
+      .filter((c) => !inSquad.has(c.id) && c.price <= money && (teamCount.get(c.team) ?? 0) - (c.team === p.team ? 1 : 0) < 3)
+      .sort((a, b) => hz(b.id) - hz(a.id))
+      .slice(0, 6);
+    let bestAlt: number | null = null;
+    let gain = 0;
+    for (const c of alts) {
+      const g = squadPoints(ids.map((x) => (x === id ? c.id : x)), weights, xpOf, posOf) - teamPts;
+      if (g > gain) {
+        gain = g;
+        bestAlt = c.id;
+      }
+    }
+    const reasons: WeakReason[] = [];
+    if (p.pStart < 0.5) reasons.push('injury');
+    if (blanksOf(p.team) > 0) reasons.push('blank');
+    else if (i.ease) {
+      const e = i.ease.get(p.team);
+      if (e && (p.pos === 'GKP' || p.pos === 'DEF' ? e.def : e.att) < 0.25) reasons.push('fixtures');
+    }
+    const ph = peerHz(p);
+    if (p.price >= 65 && ph !== null && hz(id) < 0.75 * ph) reasons.push('overpriced');
+    if ((i.priceTrend?.get(id) ?? 0) < 0) reasons.push('falling');
+    if (!reasons.length) reasons.push('better');
+    weak.push({ id, loss: gain, reasons, better: bestAlt });
+  }
+  weak.sort((a, b) => b.loss - a.loss);
+  const sig = weak.filter((w) => w.loss >= 0.5);
+  out.weak = (sig.length >= 3 ? sig.slice(0, 5) : weak.filter((w) => w.loss > 0).slice(0, 3));
+
+  // ── البنش: متوقعه على الأفق، قدام أحسن بنش بنفس فلوسه (حارس + 3) ──
+  const benchIds = lu0.bench;
+  if (benchIds.length === 4) {
+    const benchPts = (sq: number[]) => {
+      let v = 0;
+      for (let g = 0; g < weights.length; g++) for (const id of bestLineup(sq, g, xpOf, posOf).bench) v += weights[g]! * xpOf(id, g);
+      return v;
+    };
+    const pts = benchPts(ids);
+    const benchBudget = benchIds.reduce((a, id) => a + (sell.get(id) ?? 0), 0);
+    const outfield = i.players.filter((p) => p.pos !== 'GKP').sort((a, b) => hz(b.id) - hz(a.id)).slice(0, 80).map(priced);
+    let bestB = { v: 0, ids: [] as number[] };
+    for (const gk of (byPos.get('GKP') ?? []).sort((a, b) => hz(b.id) - hz(a.id)).slice(0, 12)) {
+      const r = bestK(outfield, 3, benchBudget - costOf(gk));
+      if (r.ids.length === 3 && r.v + hz(gk.id) > bestB.v) bestB = { v: r.v + hz(gk.id), ids: [gk.id, ...r.ids] };
+    }
+    const bp = Math.max(bestB.v, pts);
+    out.bench = { ids: benchIds, pts, bestPts: bp, score: bp > 0 ? Math.min(100, (100 * pts) / bp) : 100, best: bestB.ids };
+  }
+
+  // ── الكابتن: الفرق بين أحسن كابتن والتاني في كل جولة ──
+  const perGw = i.gws.map((gw, g) => {
+    const lu = bestLineup(ids, g, xpOf, posOf);
+    const r = [...lu.xi].sort((a, b) => xpOf(b, g) - xpOf(a, g));
+    const f = r[0]!;
+    const s = r[1] ?? f;
+    return { gw, first: f, second: s, firstXp: xpOf(f, g), secondXp: xpOf(s, g), gap: xpOf(f, g) - xpOf(s, g) };
+  });
+  const avgGap = perGw.reduce((a, x) => a + x.gap, 0) / Math.max(1, perGw.length);
+  const freq = new Map<number, number>();
+  for (const x of perGw) freq.set(x.first, (freq.get(x.first) ?? 0) + 1);
+  const [mainId, mainN] = [...freq.entries()].sort((a, b) => b[1] - a[1])[0] ?? [0, 0];
+  out.captain = { perGw, avgGap, mainId, reliant: mainN >= Math.ceil(perGw.length * 0.66) && avgGap >= 1.5 };
+
+  // ── الماتشات ──
+  let blanks = 0;
+  let doubles = 0;
+  if (i.fixtureCount)
+    for (const g of i.gws)
+      for (const id of ids) {
+        const c = i.fixtureCount[g];
+        if (!c) continue;
+        const n = c[pm.get(id)?.team ?? -1] ?? 0;
+        if (n === 0) blanks++;
+        if (n >= 2) doubles++;
+      }
+  if (i.ease) {
+    const e = lu0.xi.map((id) => {
+      const x = i.ease!.get(pm.get(id)?.team ?? -1);
+      return x ? (posOf(id) === 'GKP' || posOf(id) === 'DEF' ? x.def : x.att) : 0.5;
+    });
+    out.fixtures = { score: Math.round((100 * e.reduce((a, b) => a + b, 0)) / Math.max(1, e.length)), blanks, doubles };
+  } else if (i.fixtureCount) out.fixtures = { score: 50, blanks, doubles };
+
+  return out;
+}
+
+/** لون الرقم: أخضر 90 أو أكتر، أصفر من 80، برتقالي من 70، وأحمر أقل من كده */
+export function ratingBand(score: number): 'great' | 'good' | 'ok' | 'poor' {
+  return score >= 90 ? 'great' : score >= 80 ? 'good' : score >= 70 ? 'ok' : 'poor';
+}
+
+export const WEAK_LABEL: Record<WeakReason, string> = {
+  injury: 'مصاب أو مش أكيد يبدأ',
+  blank: 'فريقه عنده بلانك',
+  fixtures: 'ماتشات صعبة',
+  overpriced: 'غالي على متوقعه',
+  falling: 'سعره هينزل',
+  better: 'فيه أحسن منه بفلوسه',
+};

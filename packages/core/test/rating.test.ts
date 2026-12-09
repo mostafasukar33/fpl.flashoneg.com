@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import highsLoader from 'highs';
+import {
+  bestLineup, bestSquad, fixtureEase, rateTeam, ratingBand, rng, squadPoints, typicalSquad, HORIZON_WEIGHTS,
+  type FdrRow, type LpSolver, type PlanPlayer, type Position,
+} from '../src/index';
+
+// نفس السوق الصناعي بتاع chips.test.ts: 20 فريق، و7 لعيبة لكل فريق
+function market(seed: number, gws = [15, 16, 17, 18, 19, 20]) {
+  const r = rng(seed);
+  const players: PlanPlayer[] = [];
+  let id = 1;
+  for (let team = 1; team <= 20; team++) {
+    for (const pos of ['GKP', 'GKP', 'DEF', 'DEF', 'MID', 'MID', 'FWD'] as const) {
+      const base = pos === 'GKP' ? 3 : pos === 'DEF' ? 3.5 : pos === 'MID' ? 4.5 : 5;
+      const q = r();
+      players.push({
+        id: id++, name: `p${id}`, team, pos, price: Math.round(40 + q * 80),
+        xp: gws.map(() => Math.max(0, base * (0.5 + q) + (r() - 0.5) * 2)), pStart: 0.9, owned: Math.round(r() * 50),
+      });
+    }
+  }
+  return { players, gws };
+}
+
+const valid = (squad: number[], players: PlanPlayer[]) => {
+  const pm = new Map(players.map((p) => [p.id, p]));
+  const by: Record<string, number> = {};
+  const teams = new Map<number, number>();
+  for (const id of squad) {
+    by[pm.get(id)!.pos] = (by[pm.get(id)!.pos] ?? 0) + 1;
+    teams.set(pm.get(id)!.team, (teams.get(pm.get(id)!.team) ?? 0) + 1);
+  }
+  expect(by).toEqual({ GKP: 2, DEF: 5, MID: 5, FWD: 3 });
+  expect(Math.max(...teams.values())).toBeLessThanOrEqual(3);
+};
+
+describe('تقييم الفريق (أ)', async () => {
+  const highs = (await highsLoader({})) as unknown as LpSolver;
+
+  it('فريق "أحسن 15" بنفس الفلوس تقييمه 100', () => {
+    for (const seed of [1, 2, 3]) {
+      const { players, gws } = market(seed);
+      const best = bestSquad(players, { budget: 1000, weights: HORIZON_WEIGHTS }, highs);
+      const pm = new Map(players.map((p) => [p.id, p]));
+      const spent = best.squad.reduce((a, id) => a + pm.get(id)!.price, 0);
+      const r = rateTeam({ players, squad: best.squad.map((id) => ({ id, sell: pm.get(id)!.price })), bank: 1000 - spent, gws, solver: highs });
+      expect(r.exact).toBe(true);
+      expect(r.score).toBeCloseTo(100, 5);
+      valid(r.bestSquad, players);
+      // وكل خط 100 تقريبًا (الخطوط بتتقارن بأحسن خط بنفس فلوسها، فممكن تبقى أقل شوية بس مش أكتر)
+      for (const l of r.lines) expect(l.score).toBeLessThanOrEqual(100);
+    }
+  });
+
+  it('التقييم بيقل لما تبدّل لاعب أساسي بأضعف منه في نفس المركز', () => {
+    const { players, gws } = market(4);
+    const pm = new Map(players.map((p) => [p.id, p]));
+    const best = bestSquad(players, { budget: 1000, weights: HORIZON_WEIGHTS }, highs).squad;
+    const xpOf = (id: number, g: number) => pm.get(id)!.xp[g]!;
+    const lu = bestLineup(best, 0, xpOf, (id) => pm.get(id)!.pos);
+    const sq = (s: number[]) => s.map((id) => ({ id, sell: pm.get(id)!.price }));
+    const base = rateTeam({ players, squad: sq(best), bank: 0, gws, solver: highs });
+    // أحسن لاعب وسط أساسي يتبدل بأضعف لاعب وسط (من فريق تاني) مش في الفريق
+    const star = lu.xi.filter((id) => pm.get(id)!.pos === 'MID').sort((a, b) => xpOf(b, 0) - xpOf(a, 0))[0]!;
+    const counts = new Map<number, number>();
+    for (const id of best) counts.set(pm.get(id)!.team, (counts.get(pm.get(id)!.team) ?? 0) + 1);
+    const weakMid = players.filter((p) => p.pos === 'MID' && !best.includes(p.id) && (counts.get(p.team) ?? 0) < 3).sort((a, b) => a.xp[0]! - b.xp[0]!)[0]!;
+    const worse = best.map((id) => (id === star ? weakMid.id : id));
+    const bank = pm.get(star)!.price - weakMid.price;
+    const r = rateTeam({ players, squad: sq(worse), bank: Math.max(0, bank), gws, solver: highs });
+    expect(r.score).toBeLessThan(base.score - 1);
+    // والضعيف ده أول نقطة ضعف، وخط الوسط أقل من الخطوط التانية
+    expect(r.weak[0]!.id).toBe(weakMid.id);
+    expect(r.weak[0]!.loss).toBeGreaterThan(1);
+    const mid = r.lines.find((l) => l.pos === 'MID')!;
+    expect(mid.score).toBeLessThan(Math.min(...r.lines.filter((l) => l.pos !== 'MID').map((l) => l.score)));
+    expect(mid.score).toBeLessThan(base.lines.find((l) => l.pos === 'MID')!.score);
+  });
+
+  it('أبعاد الضعف: مصاب، وبلانك، وسعره هينزل', () => {
+    const { players, gws } = market(5);
+    const pm = new Map(players.map((p) => [p.id, p]));
+    const best = bestSquad(players, { budget: 1000, weights: HORIZON_WEIGHTS }, highs).squad;
+    const xpOf = (id: number, g: number) => pm.get(id)!.xp[g]!;
+    const xi = bestLineup(best, 0, xpOf, (id) => pm.get(id)!.pos).xi.filter((id) => pm.get(id)!.pos !== 'GKP');
+    const [hurt, blankP, falling] = xi as [number, number, number];
+    // المصاب: احتمال يبدأ قليل ومتوقعه صفر
+    const ps = players.map((p) => (p.id === hurt ? { ...p, pStart: 0.1, xp: p.xp.map(() => 0) } : p));
+    // البلانك: فريق اللاعب التاني ملوش ماتش في الجولة 15 (ومتوقعه صفر فيها)
+    const team = pm.get(blankP)!.team;
+    const ps2 = ps.map((p) => (p.team === team ? { ...p, xp: [0, ...p.xp.slice(1)] } : p));
+    const fixtureCount: Record<number, Record<number, number>> = {};
+    for (const g of gws) fixtureCount[g] = Object.fromEntries(Array.from({ length: 20 }, (_, t) => [t + 1, g === 15 && t + 1 === team ? 0 : 1]));
+    const r = rateTeam({
+      players: ps2, squad: best.map((id) => ({ id, sell: pm.get(id)!.price })), bank: 0, gws, solver: highs,
+      fixtureCount, priceTrend: new Map([[falling, -1]]),
+    });
+    const w = new Map(r.weak.map((x) => [x.id, x]));
+    expect(r.weak[0]!.id).toBe(hurt);
+    expect(w.get(hurt)!.reasons).toContain('injury');
+    const all = rateTeam({ players: ps2, squad: best.map((id) => ({ id, sell: pm.get(id)!.price })), bank: 0, gws, solver: highs, fixtureCount, priceTrend: new Map([[falling, -1]]) });
+    expect(all.money.falling).toEqual([falling]);
+    expect(all.fixtures!.blanks).toBeGreaterThanOrEqual(1);
+    if (w.has(blankP)) expect(w.get(blankP)!.reasons).toContain('blank');
+    if (w.has(falling)) expect(w.get(falling)!.reasons).toContain('falling');
+  });
+
+  it('الفريق النمطي: 15 صحيحين من الأكتر ملكية في حدود الفلوس', () => {
+    const { players } = market(6);
+    const t = typicalSquad(players, 1000);
+    expect(t).toHaveLength(15);
+    valid(t, players);
+    const pm = new Map(players.map((p) => [p.id, p]));
+    expect(t.reduce((a, id) => a + pm.get(id)!.price, 0)).toBeLessThanOrEqual(1000);
+    // أكتر لاعب ملكية في الدوري (لو سعره يسمح) جوه الفريق النمطي
+    const top = [...players].sort((a, b) => b.owned - a.owned)[0]!;
+    expect(t).toContain(top.id);
+  });
+
+  it('من غير solver: greedy مع علامة "تقريبي"، والرقم من 100 بالظبط', () => {
+    const { players, gws } = market(7);
+    const pm = new Map(players.map((p) => [p.id, p]));
+    const squad = typicalSquad(players, 1000);
+    const r = rateTeam({ players, squad: squad.map((id) => ({ id, sell: pm.get(id)!.price })), bank: 0, gws, solver: null });
+    expect(r.exact).toBe(false);
+    expect(r.score).toBeGreaterThan(0);
+    expect(r.score).toBeLessThanOrEqual(100);
+    expect(r.bench!.ids).toHaveLength(4);
+    expect(r.captain!.perGw).toHaveLength(6);
+    expect(r.captain!.perGw.every((x) => x.gap >= 0)).toBe(true);
+  });
+
+  it('الكابتن: لو لاعب واحد متوقعه ضعف الباقي، "معتمد على لاعب واحد"', () => {
+    const { players, gws } = market(8);
+    const pm = new Map(players.map((p) => [p.id, p]));
+    const best = bestSquad(players, { budget: 1000, weights: HORIZON_WEIGHTS }, highs).squad;
+    const star = best.find((id) => pm.get(id)!.pos === 'FWD')!;
+    const ps = players.map((p) => (p.id === star ? { ...p, xp: p.xp.map(() => 20) } : p));
+    const r = rateTeam({ players: ps, squad: best.map((id) => ({ id, sell: pm.get(id)!.price })), bank: 0, gws, solver: highs });
+    expect(r.captain!.mainId).toBe(star);
+    expect(r.captain!.reliant).toBe(true);
+  });
+
+  it('سهولة الماتشات: الأسهل 1 والأصعب 0', () => {
+    const row = (team: number, xg: number, cs: number): FdrRow => ({ team, gws: [[{ opp: 0, home: true, xgFor: xg, xgAgainst: 1, cs }]] });
+    const e = fixtureEase([row(1, 2, 0.5), row(2, 1, 0.2), row(3, 1.5, 0.3)], 1);
+    expect(e.get(1)).toEqual({ att: 1, def: 1 });
+    expect(e.get(2)).toEqual({ att: 0, def: 0 });
+    expect(e.get(3)).toEqual({ att: 0.5, def: 0.5 });
+  });
+
+  it('squadPoints = مجموع أحسن 11 بالكابتن على الأفق بالأوزان', () => {
+    const { players, gws } = market(9);
+    const pm = new Map(players.map((p) => [p.id, p]));
+    const sq = typicalSquad(players, 1000);
+    const xpOf = (id: number, g: number) => pm.get(id)!.xp[g]!;
+    const posOf = (id: number): Position => pm.get(id)!.pos;
+    const w = [1, 0.5];
+    expect(squadPoints(sq, w, xpOf, posOf)).toBeCloseTo(bestLineup(sq, 0, xpOf, posOf).points + 0.5 * bestLineup(sq, 1, xpOf, posOf).points);
+    expect(gws.length).toBe(6);
+  });
+
+  it('لون الرقم', () => {
+    expect(ratingBand(95)).toBe('great');
+    expect(ratingBand(85)).toBe('good');
+    expect(ratingBand(72)).toBe('ok');
+    expect(ratingBand(50)).toBe('poor');
+  });
+});
