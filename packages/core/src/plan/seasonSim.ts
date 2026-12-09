@@ -17,8 +17,8 @@ import { teamAt, type ModelDataset } from '../model/backtest';
 import { POSITION_BY_TYPE, type Position } from '../scoring/points';
 import { sellingPrice } from '../rules/transfers';
 import { bestLineup, planNext, type PlanInput, type PlanPlayer, type Risk } from './solver';
-import { bestSquad, chipValues, fixtureCounts, seasonChipPlan, type ChipName, type ChipWindow } from './chips';
-import type { LpSolver } from './milp';
+import { bestSquad, chipValues, fixtureCounts, seasonChipPlan, wcSignals, type ChipName, type ChipWindow, type WcSignals } from './chips';
+import { planNextMilp, type LpSolver } from './milp';
 
 export type ChipPolicy = 'none' | 'planner' | 'naive';
 
@@ -49,6 +49,8 @@ export interface SimOptions {
   /** المرحلة 9 (ج): الشيبة دي تتلعب في الجولة دي بالعافية (عشان نقيس مكسبها الحقيقي قدام من غيرها) */
   forceChip?: { chip: ChipName; gw: number };
   startNoise?: number;
+  /** المرحلة 10 (ج): التبديلات بالـ MILP زي الموبايل (planNextMilp) بدل الـ beam بس. محتاج solver */
+  milp?: boolean;
   /** الشيبس المتاحة (الافتراضي: نسختين بقواعد الموسم الحالي) */
   chipWindows?: ChipWindow[];
   /**
@@ -77,6 +79,8 @@ export interface SeasonSimResult {
   chipGain: number;
   /** forceChip وايلد كارد: الفرق المتوقع على 8 جولات قبل الضرب في WC_SCALE */
   wcEstimate?: number;
+  /** forceChip وايلد كارد: الحاجات التانية اللي كانت معروفة وقتها (المرحلة 10، ب) */
+  wcSignals?: WcSignals;
 }
 
 export const DEFAULT_CHIPS: ChipWindow[] = [
@@ -267,6 +271,7 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
           // التقدير اللي الخطة كانت هتشوفه (من غير الضرب في WC_SCALE)، عشان نقارنه بالمكسب الحقيقي
           const v = chipValues({ plan: squadInput(), chips: [{ name: 'wildcard', startEvent: t, stopEvent: t }], fixtureCount: counts, solver: o.solver, wcScale: 1 });
           res.wcEstimate = v.wildcard[0]?.gain ?? 0;
+          res.wcSignals = wcSignals(squadInput(), counts);
           chipSquad = v.wildcard[0]?.squad ?? null;
         }
       }
@@ -298,7 +303,8 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
         }
         // التبديلات المجانية بتتشال زي ما هي (قواعد 2024/25+)
       } else if (transfers === 'assistant') {
-        const plan = planNext(chipSoon ? { ...squadInput(), recommendBold: false } : squadInput());
+        const pin = chipSoon ? { ...squadInput(), recommendBold: false } : squadInput();
+        const plan = o.milp && o.solver ? planNextMilp(pin, o.solver, 40, 8) : planNext(pin);
         const opt = plan.options.find((x) => x.kind === plan.recommended)!;
         for (const m of opt.moves) {
           const h = holding.find((x) => x.id === m.out)!;

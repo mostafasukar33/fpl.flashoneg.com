@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import highsLoader from 'highs';
 import {
-  autoSubs, bestLineup, bestSquad, bestSquadFor, chipDeadlineWarnings, chipToPlay, chipValues, CHIP_MIN_GAIN, chipWindows, extendXp, fixtureCounts, naiveChipGw, rng, seasonChipPlan,
+  autoSubs, bestLineup, bestSquad, bestSquadFor, chipDeadlineWarnings, chipToPlay, chipValues, CHIP_MIN_GAIN, chipWindows, extendXp, fixtureCounts, naiveChipGw, playSeason, rng, seasonChipPlan, wcSignals,
   type LpSolver, type PlanInput, type PlanPlayer, type Position,
 } from '../src/index';
 
@@ -265,4 +265,69 @@ describe('محاكي الموسم', () => {
     const big = { items: [{ ...mk(15, 9, 19), wait: false }], total: 9 };
     expect(chipToPlay(big, 15)?.chip).toBe('freehit');
   });
+});
+
+describe('المرحلة 10', async () => {
+  const highs = (await highsLoader({})) as unknown as LpSolver;
+
+  it('(د) التشكيلة المرنة في الوايلد كارد: نفس القيمة بالظبط زي "آه أو لأ"، ومن غير كسور', () => {
+    for (const seed of [11, 12, 13, 14]) {
+      const { players, input } = market(seed);
+      const budget = input.bank + input.squad.reduce((a, s) => a + s.sell, 0);
+      const w = [1, 0.95, 0.9, 0.85, 0.8, 0.75];
+      const benchFull = [false, false, true, false, false, false];
+      const fast = bestSquad(players, { budget, weights: w, benchFull, relaxLineup: true }, highs);
+      const old = bestSquad(players, { budget, weights: w, benchFull, relaxLineup: false }, highs);
+      valid(fast.squad, players, budget);
+      const pm = new Map(players.map((p) => [p.id, p]));
+      const val = (sq: number[]) =>
+        w.reduce((a, wg, g) => {
+          const lu = bestLineup(sq, g, (id, k) => pm.get(id)!.xp[k]!, (id) => pm.get(id)!.pos);
+          const bench = lu.bench.reduce((b, id) => b + pm.get(id)!.xp[g]!, 0);
+          return a + wg * (lu.points + bench * (benchFull[g] ? 1 : 0.03));
+        }, 0);
+      expect(val(fast.squad)).toBeCloseTo(val(old.squad), 4);
+    }
+  });
+
+  it('(ب) إشارات الوايلد كارد: المصابين، والبلانك والدبل لفريقك والدوري، والتبديلات المجانية', () => {
+    const { players, input } = market(21, [20, 21, 22, 23, 24, 25]);
+    const sq = input.squad.map((s) => s.id);
+    const pm = new Map(players.map((p) => [p.id, p]));
+    const hurt = sq.slice(0, 2);
+    const ps = players.map((p) => (hurt.includes(p.id) ? { ...p, pStart: 0.1, xp: p.xp.map(() => 0) } : p));
+    const t1 = pm.get(sq[2]!)!.team;
+    // الجولة 21: فريق t1 بلانك، والجولة 22: فريق t1 دبل
+    const counts: Record<number, Record<number, number>> = {};
+    for (let g = 20; g <= 27; g++) {
+      counts[g] = {};
+      for (let t = 1; t <= 20; t++) counts[g]![t] = 1;
+    }
+    counts[21]![t1] = 0;
+    counts[22]![t1] = 2;
+    const s = wcSignals({ ...input, players: ps, ft: 3 }, counts);
+    expect(s.dead).toBe(2);
+    expect(s.weak).toBeGreaterThanOrEqual(2);
+    expect(s.ft).toBe(3);
+    expect(s.leagueBlanks).toBe(1);
+    expect(s.leagueDoubles).toBe(1);
+    const inT1 = sq.filter((id) => pm.get(id)!.team === t1).length;
+    expect(s.squadBlanks).toBe(inT1);
+    expect(s.squadDoubles).toBe(inT1);
+  });
+});
+
+describe('المرحلة 10 (ج): المحاكي بالـ MILP زي الموبايل', async () => {
+  const highs = (await highsLoader({})) as unknown as LpSolver;
+  it('playSeason بـ milp: نفس الجولات، والفريق صحيح، والنقط مش بعيدة عن الـ beam', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { gunzipSync } = await import('node:zlib');
+    const ds = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/model-gw1-14.json.gz', import.meta.url))).toString('utf8'));
+    const o = { from: 6, to: 8, solver: highs, plan: { recommendBold: true, hitMargin: 0.75 } } as const;
+    const beam = playSeason(ds, o);
+    const milp = playSeason(ds, { ...o, milp: true });
+    expect(milp.gws.map((g) => g.gw)).toEqual([6, 7, 8]);
+    expect(milp.gws.every((g) => g.hits >= 0 && g.moves <= 6)).toBe(true);
+    expect(Math.abs(milp.total - beam.total)).toBeLessThan(60);
+  }, 120_000);
 });

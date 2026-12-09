@@ -22,6 +22,8 @@ export const WC_HORIZON = 8;
 export const WC_WEIGHTS = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65];
 /** مكسب الوايلد كارد = الفرق قدام فريقك × الرقم ده (التبديلات العادية كانت هتجيب جزء من الفرق، D37 وD42) */
 export const WC_SCALE = 0.5;
+/** المرحلة 10 (D46): التشكيلة والكابتن مرنين في الـ MILP بتاع أحسن 15 لو الأفق أكتر من جولة (الوايلد كارد: أسرع، ونفس الحل). الفري هيت (جولة واحدة) أسرع بالقديم */
+export const RELAX_LINEUP = true;
 
 export type ChipName = 'wildcard' | 'freehit' | 'bboost' | '3xc';
 
@@ -36,6 +38,12 @@ export interface SquadSpec {
   costOf?: (p: PlanPlayer) => number;
   /** كام مرشح من كل مركز */
   perPosition?: number;
+  /**
+   * المرحلة 10 (د): التشكيلة والكابتن متغيرات مرنة (من 0 لـ 1) بدل "آه أو لأ"، والـ 15 بس اللي "آه أو لأ".
+   * لما الـ 15 بيتحددوا، أحسن تشكيلة وكابتن بيطلعوا أرقام صحيحة لوحدهم، فالحل نفسه بس أسرع بكتير.
+   * لو طلع أي كسر (نادر)، بيتحل تاني بالطريقة القديمة. false = القديم.
+   */
+  relaxLineup?: boolean;
 }
 
 /** المسألة كنص CPLEX LP: اختار 15 (2/5/5/3، و3 من كل فريق) في الميزانية، وتشكيلة وكابتن كل جولة */
@@ -60,6 +68,8 @@ export function buildSquadMilp(players: PlanPlayer[], spec: SquadSpec): { lp: st
   const bin: string[] = [];
   let ci = 0;
   const c = (s: string) => cons.push(` c${ci++}: ${s}`);
+  const relax = spec.relaxLineup ?? (RELAX_LINEUP && spec.weights.filter((w) => w > 0).length > 1);
+  const bounds: string[] = [];
   cands.forEach((_, k) => bin.push(`x${k}`));
   for (let g = 0; g < G; g++) {
     const w = spec.weights[g]!;
@@ -67,7 +77,8 @@ export function buildSquadMilp(players: PlanPlayer[], spec: SquadSpec): { lp: st
     const bw = spec.benchFull?.[g] ? 1 : BENCH_SMALL;
     cands.forEach((p, k) => {
       const v = w * (p.xp[g] ?? 0);
-      bin.push(`s${k}_${g}`, `c${k}_${g}`);
+      if (relax) bounds.push(` 0 <= s${k}_${g} <= 1`, ` 0 <= c${k}_${g} <= 1`);
+      else bin.push(`s${k}_${g}`, `c${k}_${g}`);
       // الأساسي بياخد v، والكابتن v زيادة، والبنش (x − s) بياخد bw × v
       obj.push(`${f(v * (1 - bw))} s${k}_${g}`, `${f(v)} c${k}_${g}`, `${f(v * bw)} x${k}`);
       c(`s${k}_${g} - x${k} <= 0`);
@@ -90,7 +101,7 @@ export function buildSquadMilp(players: PlanPlayer[], spec: SquadSpec): { lp: st
   cands.forEach((p, k) => (teams.get(p.team) ?? teams.set(p.team, []).get(p.team)!).push(k));
   for (const ks of teams.values()) if (ks.length > 3) c(`${ks.map((k) => `x${k}`).join(' + ')} <= 3`);
   c(`${cands.map((p, k) => `${cost(p)} x${k}`).join(' + ')} <= ${spec.budget}`);
-  const lp = ['Maximize', ` obj: ${obj.join(' + ')}`, 'Subject To', ...cons, 'Binary', ` ${bin.join(' ')}`, 'End'].join('\n');
+  const lp = ['Maximize', ` obj: ${obj.join(' + ')}`, 'Subject To', ...cons, ...(bounds.length ? ['Bounds', ...bounds] : []), 'Binary', ` ${bin.join(' ')}`, 'End'].join('\n');
   return { lp, ids: cands.map((p) => p.id) };
 }
 
@@ -101,6 +112,9 @@ export function bestSquad(players: PlanPlayer[], spec: SquadSpec, solver?: LpSol
       const m = buildSquadMilp(players, spec);
       const sol = solver.solve(m.lp, { time_limit: timeLimit, mip_rel_gap: 1e-4 });
       const squad = m.ids.filter((_, k) => (sol.Columns[`x${k}`]?.Primal ?? 0) > 0.5);
+      // التشكيلة المرنة: لو فيها كسر، نحل تاني بالقديم (الـ 15 نفسهم دايمًا "آه أو لأ")
+      const frac = (spec.relaxLineup ?? (RELAX_LINEUP && spec.weights.filter((w) => w > 0).length > 1)) && Object.entries(sol.Columns).some(([k, c]) => (k[0] === 's' || k[0] === 'c') && Math.abs(c.Primal - Math.round(c.Primal)) > 1e-6);
+      if (frac) return bestSquad(players, { ...spec, relaxLineup: false }, solver, timeLimit);
       if (squad.length === 15) return { squad, exact: true };
     } catch {
       // الـ greedy تحت
@@ -240,6 +254,57 @@ export function chipValues(i: SeasonInput): Record<ChipName, ChipGwValue[]> {
         // التبديلات المجانية كانت هتعوّض جزء من الفرق ده من غير الشيبة: بناخد النص (تقدير، D37)
         out.wildcard.push({ gw, gain: Math.max(0, gain * (i.wcScale ?? WC_SCALE)), exact, squad: exact ? wc.squad : undefined });
       }
+    }
+  }
+  return out;
+}
+
+/**
+ * المرحلة 10 (ب): حاجات غير "الفرق المتوقع" ممكن تقول إن الوايلد كارد مستاهل دلوقتي.
+ * كلها من اللي معروف وقت القرار: فريقك، والتوقعات، وعدد الماتشات الجاية.
+ */
+export interface WcSignals {
+  /** لاعيبة في فريقك احتمال إنهم يبدأوا أقل من 30% (مصاب أو مش بيلعب) */
+  dead: number;
+  /** لاعيبة في فريقك متوقعهم في الجولة دي أقل من نقطتين */
+  weak: number;
+  /** مجموع جولات البلانك للاعيبة فريقك في الـ 8 جولات الجاية */
+  squadBlanks: number;
+  /** مجموع جولات الدبل للاعيبة فريقك في الـ 8 جولات الجاية */
+  squadDoubles: number;
+  /** عدد (فريق × جولة) دبل في الدوري كله في الـ 8 جولات الجاية: فرصة للوايلد كارد */
+  leagueDoubles: number;
+  /** عدد (فريق × جولة) بلانك في الدوري كله في الـ 8 جولات الجاية */
+  leagueBlanks: number;
+  /** التبديلات المجانية دلوقتي */
+  ft: number;
+}
+
+export function wcSignals(plan: PlanInput, fixtureCount: Record<number, Record<number, number>>, horizon = WC_HORIZON): WcSignals {
+  const pm = new Map(plan.players.map((p) => [p.id, p]));
+  const g0 = plan.gws[0] ?? 0;
+  const ids = plan.squad.map((s) => s.id);
+  const out: WcSignals = { dead: 0, weak: 0, squadBlanks: 0, squadDoubles: 0, leagueDoubles: 0, leagueBlanks: 0, ft: plan.ft };
+  for (const id of ids) {
+    const p = pm.get(id);
+    if (!p) continue;
+    if (p.pStart < 0.3) out.dead++;
+    if ((p.xp[0] ?? 0) < 2) out.weak++;
+  }
+  const teams = new Set<number>();
+  for (const c of Object.values(fixtureCount)) for (const t of Object.keys(c)) teams.add(Number(t));
+  for (let g = g0; g < g0 + horizon && g <= 38; g++) {
+    const c = fixtureCount[g];
+    if (!c) continue;
+    for (const t of teams) {
+      const n = c[t] ?? 0;
+      if (n === 0) out.leagueBlanks++;
+      if (n >= 2) out.leagueDoubles++;
+    }
+    for (const id of ids) {
+      const n = c[pm.get(id)?.team ?? -1] ?? 0;
+      if (n === 0) out.squadBlanks++;
+      if (n >= 2) out.squadDoubles++;
     }
   }
   return out;
