@@ -813,7 +813,7 @@ export class Brain extends DurableObject<Env> {
     const st = this.state();
     st.lastRun.bootstrap = now;
     st.forceBootstrap = false;
-    st.deadlines = boot.events.filter((e) => Date.parse(e.deadline_time) > now - 2 * 24 * HOUR).slice(0, 6).map((e) => ({ gw: e.id, at: Date.parse(e.deadline_time) }));
+    st.deadlines = boot.events.filter((e) => Date.parse(e.deadline_time) > now - 8 * 24 * HOUR).slice(0, 6).map((e) => ({ gw: e.id, at: Date.parse(e.deadline_time) }));
     st.priceDeadlines = boot.priceChangeDeadlines.map((d) => Date.parse(d)).filter((t) => t > now - HOUR);
     st.currentGw = boot.events.find((e) => e.is_current)?.id ?? null;
     if (st.report?.stage === 'boot') st.report.stage = 'teams';

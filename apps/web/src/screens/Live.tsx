@@ -149,10 +149,10 @@ export function Live() {
               const st = f.finished || f.finished_provisional ? 'خلص' : f.started ? `${f.minutes}'` : f.kickoff_time ? new Date(f.kickoff_time).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '-';
               return (
                 <li key={f.id} class="py-2">
-                  <div class="flex items-center justify-between text-sm">
+                  <div class="ltr flex items-center justify-between text-sm">
                     <span class="w-12">{sn(f.team_h)}</span>
                     <span class="ltr font-bold">{f.started ? `${f.team_h_score ?? 0} - ${f.team_a_score ?? 0}` : 'v'}</span>
-                    <span class="w-12 text-end">{sn(f.team_a)}</span>
+                    <span class="w-12 text-right">{sn(f.team_a)}</span>
                   </div>
                   <div class="flex justify-between text-xs text-mute">
                     <span class={f.started && !f.finished_provisional ? 'text-brand' : ''}>{st}</span>

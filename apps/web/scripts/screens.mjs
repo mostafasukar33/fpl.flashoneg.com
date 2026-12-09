@@ -47,7 +47,8 @@ if (process.env.TOKEN) {
   }, process.env.TOKEN);
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`app: ${e.message}`));
-  page.on('console', (m) => m.type() === 'error' && errors.push(`console: ${m.text()}`));
+  // سكريبت Cloudflare Web Analytics اللي الزون بيحقنه: الـ CSP بيمنعه عن قصد
+  page.on('console', (m) => m.type() === 'error' && !m.text().includes('cloudflareinsights') && errors.push(`console: ${m.text()}`));
 
   await page.goto(BASE + '/');
   await page.waitForSelector('text=فريقي بالأرقام', { timeout: 60_000 });
@@ -94,6 +95,19 @@ if (process.env.TOKEN) {
   await page.goto(BASE + '/model');
   await page.waitForSelector('text=المقارنة', { timeout: 120_000 });
   await shot(page, '9-model');
+
+  // المرحلة 3: لايف والدوري
+  await page.goto(BASE + '/live');
+  await page.waitForSelector('text=التشكيلة', { timeout: 90_000 });
+  await shot(page, '10-live');
+  await page.goto(BASE + '/league');
+  await page.waitForSelector('text=الكباتن في الدوري', { timeout: 90_000 });
+  await page.locator('tbody tr').nth(1).click();
+  await page.waitForTimeout(300);
+  await shot(page, '11-league');
+  await page.goto(BASE + '/more');
+  await page.waitForSelector('text=دقة الموديل');
+  await shot(page, '12-more');
   await ctx.close();
 }
 

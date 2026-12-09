@@ -77,6 +77,18 @@ export function League() {
 
       {table.length > 0 && (
         <Card title={`${data!.league.name} · الجولة ${data!.gw}`}>
+          {(() => {
+            const m = table.find((x) => x.entry === team?.teamId);
+            if (!m) return null;
+            const d = m.startRank - m.rank;
+            return (
+              <p class="mb-3 rounded-xl bg-brand/10 p-2.5 text-center text-sm">
+                انت <b>{m.rank}</b> من {table.length}
+                {d !== 0 && <span class={d > 0 ? 'text-brand' : 'text-bad'}> ({d > 0 ? '⬆️' : '⬇️'} {Math.abs(d)} من الديدلاين)</span>} · الجولة <b>{m.gwPoints}</b>
+                {table[0] && table[0].entry !== m.entry ? ` · ورا الأول بـ ${table[0].total - m.total}` : ' · انت الأول 🏆'}
+              </p>
+            );
+          })()}
           <table class="w-full text-sm">
             <thead class="text-xs text-mute">
               <tr>

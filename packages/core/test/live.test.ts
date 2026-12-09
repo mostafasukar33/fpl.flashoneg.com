@@ -4,6 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { buildLive, effectiveOwnership, provisionalBonus, teamLive, type LiveFixtureRaw, type PickIn } from '../src/live/live';
 import { chipsLeft, finishedMatchdays, leagueInsight, leagueLive, matchEvents, reviewPlan, type Rival } from '../src/live/league';
 import type { TeamSummary } from '../src/fpl/team';
+import { buildLiveAlert, buildMatchdayAlert, buildRivalsAlert } from '../src/notify/alerts';
 import type { PlanSummary } from '../src/plan/build';
 
 const d = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/live-gw14.json.gz', import.meta.url))).toString('utf8')) as {
@@ -232,5 +233,45 @@ describe('match events for live notifications', () => {
     fx[fx.length - 1]!.finished_provisional = false;
     fx[fx.length - 1]!.finished = false;
     expect(finishedMatchdays(fx).length).toBe(days.length - 1);
+  });
+});
+
+describe('phase 3 alerts', () => {
+  const ctx = buildLive(14, d.live14, d.fixtures, teamOf);
+  const name = (id: number) => `P${id}`;
+  const e = d.picks['3502303']!;
+  const me = teamLive(originalPicks(e.picks, e.subs), e.chip, ctx, typeOf);
+  it('matchday (10): points so far, captain, league ranks', () => {
+    const a = buildMatchdayAlert(14, '2026-12-06', me, name, [{ id: 1, name: 'ريمونتادا', rank: 12, startRank: 11, size: 32 }], true);
+    expect(a.title).toBe('⚽ لحد دلوقتي: 46 نقطة في الجولة 14');
+    expect(a.body).toContain('الكابتن P');
+    expect(a.body).toContain('ريمونتادا: 12 (⬇️ من 11)');
+    expect(a.key).toBe('matchday:14:2026-12-06');
+    expect(a.url).toBe('/live');
+  });
+  it('rivals (12): captains, my captain share, chips, threats', () => {
+    const rows = d.leagues['365696']!;
+    const rivals: Rival[] = rows.map(([entry, nm, player, rank, , total]) => {
+      const x = d.picks[String(entry)]!;
+      return { entry, name: nm, player, rank, prevTotal: total, picks: originalPicks(x.picks, x.subs), chip: x.chip, hits: x.hits, transfers: x.transfers, chipsUsed: [] };
+    });
+    const mine = rivals.find((r) => r.entry === 3502303)!;
+    const ins = leagueInsight(rivals.filter((r) => r !== mine), mine, 14);
+    const cap = mine.picks.find((p) => p.is_captain)!.element;
+    const a = buildRivalsAlert(14, { id: 365696, name: 'ريمونتادا' }, ins, cap, name);
+    expect(a.title).toBe('👀 ريمونتادا: الجولة 14');
+    expect(a.body).toMatch(/🧢 الكباتن: P\d+ \d+%/);
+    expect(a.body).toContain(`كابتنك P${cap}`);
+    expect(a.detail).toContain('⚠️ عندهم ومش عندك');
+    expect(a.url).toBe('/league?id=365696');
+  });
+  it('live (9): one push for several events, captain marked', () => {
+    const a = buildLiveAlert(15, [
+      { fixture: 1, element: 10, stat: 'goals_scored', value: 1, key: 'a', mult: 2 },
+      { fixture: 1, element: 11, stat: 'bonus', value: 3, key: 'b', mult: 1 },
+    ], name)!;
+    expect(a.title).toBe('⚽ جول: P10 (الكابتن) و1 أحداث تانية');
+    expect(a.body).toContain('⭐ بونص مبدئي +3: P11');
+    expect(buildLiveAlert(15, [], name)).toBeNull();
   });
 });
