@@ -400,7 +400,10 @@ export function ratingUpgrades(i: PlanInput, rating: Pick<TeamRating, 'bestPts' 
   const pm = new Map(i.players.map((p) => [p.id, p]));
   const xpOf = (id: number, g: number) => pm.get(id)?.xp[g] ?? 0;
   const posOf = (id: number) => pm.get(id)?.pos ?? 'MID';
-  const run = (ft: number) => {
+  // نفس عدد التبديلات المجانية = نفس الحسبة: مرة واحدة بس
+  const memo = new Map<number, ReturnType<typeof planNext>>();
+  const run = (ft: number) => memo.get(ft) ?? memo.set(ft, solve(ft)).get(ft)!;
+  const solve = (ft: number) => {
     const inp = { ...i, ft };
     try {
       return solver ? planNextMilp(inp, solver, 40, 8) : planNext(inp);

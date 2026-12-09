@@ -12,7 +12,8 @@ const BAND_RING = { great: 'border-brand', good: 'border-brand2', ok: 'border-wa
 const BAND_AR = { great: 'ممتاز', good: 'كويس', ok: 'متوسط', poor: 'ضعيف' } as const;
 
 /** أرقام القياس (ب) اللي بتتعرض تحت التقييم عشان تعرف الرقم ده يستاهل قد إيه (من `npm run rating-check`) */
-const RATING_PROOF = '__PROOF__';
+const RATING_PROOF =
+  'اتجرب على 810 فريق في 3 مواسم قديمة: الفرق اللي في أعلى تلت جابت حوالي 57 نقطة أكتر من أقل تلت في الـ 6 جولات اللي بعدها. بس الرقم تقريبي ومش سحري: بيتنبأ زي مجموع متوقع فريقك بالظبط، مش أحسن منه. الأهم تحت: نقط الضعف والتبديلات.';
 
 function PlayerName(p: { pm: Map<number, PlanPlayer>; id: number; teams: Record<string, string> }) {
   const pl = p.pm.get(p.id);
