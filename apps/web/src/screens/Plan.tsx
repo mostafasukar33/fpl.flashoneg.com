@@ -4,6 +4,7 @@ import { api, cachedGet } from '../api';
 import { sendPlan, usePlan } from '../brain';
 import type { OptionView } from '../brainTypes';
 import { navigate } from '../router';
+import { RecordButton, RecordedBanner } from '../recorded';
 import { Btn, cairo, Card, ErrorBox, Name, Note, Range, Skeleton, Updated } from '../ui';
 
 const KIND_AR = { safe: 'آمن', bold: 'جريء', roll: 'خزّن' } as const;
@@ -115,6 +116,8 @@ export function Plan() {
         </button>
       </header>
 
+      <RecordedBanner recorded={st.recorded} onChange={() => setForce((f) => f + 1)} />
+
       <div role="tablist" class="grid grid-cols-3 gap-2">
         {r.options.map((o) => {
           const on = o.kind === opt.kind;
@@ -178,6 +181,7 @@ export function Plan() {
         ) : (
           <p class="text-sm text-mute">💾 خزّن التبديلة: مفيش تبديل يستاهل أكتر من قيمة التبديلة المجانية الجاية.</p>
         )}
+        <RecordButton team={st.team?.team} moves={opt.moves} onDone={() => setForce((f) => f + 1)} />
         <p class="mt-2 text-xs text-mute">
           المكسب على 6 جولات (بوزن بيقل) · هيفضلك {opt.ftAfter} {opt.ftAfter === 1 ? 'تبديلة' : 'تبديلات'} الجولة الجاية · البنك بعدها {money(opt.bank)}
         </p>

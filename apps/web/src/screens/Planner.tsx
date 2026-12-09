@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { money, type Move, type PlanPlayer, type Position } from '@fpl/core';
 import { manual, sendPlan, usePlan } from '../brain';
 import type { ManualResult } from '../brainTypes';
+import { RecordButton, RecordedBanner } from '../recorded';
 import { Btn, Card, ErrorBox, Name, Note, Skeleton } from '../ui';
 
 const POS_ORDER: Position[] = ['GKP', 'DEF', 'MID', 'FWD'];
@@ -10,7 +11,8 @@ const x1 = (n: number) => n.toFixed(1);
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 export function Planner() {
-  const st = usePlan();
+  const [force, setForce] = useState(0);
+  const st = usePlan(force);
   const r = st.result;
   const team = st.team?.team;
   const teams = st.team?.teams ?? {};
@@ -122,6 +124,14 @@ export function Planner() {
         <p class="text-xs text-mute">جرّب تبديلات وشوف أثرها على الـ 6 جولات فورًا</p>
       </header>
 
+      <RecordedBanner
+        recorded={st.recorded}
+        onChange={() => {
+          setMoves(r.gws.map(() => []));
+          setForce((f) => f + 1);
+        }}
+      />
+
       <div class="flex gap-1.5 overflow-x-auto pb-1">
         {r.gws.map((gw, k) => (
           <button
@@ -176,6 +186,16 @@ export function Planner() {
               </li>
             ))}
           </ul>
+          {g === 0 && (
+            <RecordButton
+              team={team}
+              moves={moves[0] ?? []}
+              onDone={() => {
+                setMoves((m) => [[], ...m.slice(1)]);
+                setForce((f) => f + 1);
+              }}
+            />
+          )}
         </Card>
       )}
 

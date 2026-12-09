@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { CHIP_AR, money, planLine, reviewLine, type PlanReview, POS_AR, STATUS_AR, translateNews, type LedgerSummary, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
 import { ApiError, cachedGet, peekCache, setToken, type Cached } from '../api';
-import { lastRatingSummary, useRating, type RatingSummary } from '../brain';
+import { lastRatingSummary, recordedKey, useRating, type RatingSummary } from '../brain';
+import type { TeamSummary } from '@fpl/core';
 import { ratingBand, WEAK_LABEL } from '@fpl/core';
 import { navigate } from '../router';
 import type { TeamView } from '../types';
@@ -44,9 +45,10 @@ function RatingRefresh(p: { onDone: () => void }) {
 const BAND_TEXT = { great: 'text-brand', good: 'text-brand2', ok: 'text-warn', poor: 'text-bad' } as const;
 
 /** كارت التقييم: الرقم، وأكبر نقطة ضعف، ولينك للشاشة */
-function RatingCard(p: { builtAt: string }) {
+function RatingCard(p: { team: TeamSummary }) {
   const [s, setS] = useState<RatingSummary | null>(() => lastRatingSummary());
-  const stale = !s || s.at < Date.parse(p.builtAt);
+  const rec = recordedKey(p.team);
+  const stale = !s || s.at < Date.parse(p.team.builtAt) || (s.rec ?? '') !== rec;
   const [go, setGo] = useState(false);
   useEffect(() => {
     if (!stale) return;
@@ -68,6 +70,7 @@ function RatingCard(p: { builtAt: string }) {
               </p>
             )}
             {!s.exact && <p class="text-xs text-warn">تقريبي</p>}
+            {rec && <p class="text-xs text-mute">محسوب على تبديلاتك المسجلة ({rec.split(',').length})</p>}
           </div>
         </div>
       ) : (
@@ -306,7 +309,7 @@ export function Home() {
 
       {v.review && <ReviewCard r={v.review} />}
       <PlanCard />
-      <RatingCard builtAt={t.builtAt} />
+      <RatingCard team={t} />
       <LedgerCard />
 
       <Card title="تنبيهات فريقي" id="alerts">

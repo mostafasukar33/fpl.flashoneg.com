@@ -2,7 +2,7 @@
  * واجهة الـ Web Worker: بنبعت طلب ونستنى الرد. والخطة بتتحسب مرة واحدة وبتفضل في الميموري لحد ما الموديل أو الفريق يتغير.
  */
 import { useEffect, useState } from 'preact/hooks';
-import { DEFAULT_SETTINGS, expandStats, type Move, type PlanSettings, type PlayerStats } from '@fpl/core';
+import { applyRecorded, DEFAULT_SETTINGS, expandStats, recordedValid, type Move, type PlanSettings, type PlayerRow, type PlayerStats, type RecordedTransfers, type TeamSummary } from '@fpl/core';
 import { api, cachedGet, getToken } from './api';
 import type { AccuracyResult, AnalysisResult, BrainRequest, ManualResult, ModelInputsView, PlanResult, RatingResult, RatingTeam } from './brainTypes';
 import type { SettingsView, TeamView } from './types';
@@ -32,7 +32,69 @@ export function ask<T>(req: BrainRequest): Promise<T> {
   });
 }
 
+// ───────────── تبديلات عملتها في الرسمي (لسه مش باينة لحد الديدلاين، D4) ─────────────
+
+const RECORDED_KEY = 'fpl.recorded';
+
+export const getRecorded = (): RecordedTransfers | null => {
+  try {
+    return JSON.parse(localStorage.getItem(RECORDED_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
+};
+
+/** يسجّل تبديلات (على الجهاز بس) فوق اللي متسجل قبل كده لنفس الجولة */
+export function recordMoves(t: TeamSummary, moves: Move[]): void {
+  const old = getRecorded();
+  const base = old && recordedValid(t, old) ? old.moves : [];
+  const rec: RecordedTransfers = { teamId: t.teamId, gw: t.freeTransfers.forEvent, moves: [...base, ...moves.map((m) => ({ out: m.out, in: m.in }))], at: Date.now() };
+  localStorage.setItem(RECORDED_KEY, JSON.stringify(rec));
+  clearPlanner();
+}
+
+/** تبديلات المخطط كانت محسوبة على الفريق القديم: بنمسحها لما التسجيل يتغير */
+function clearPlanner() {
+  for (const k of Object.keys(localStorage)) if (k.startsWith('fpl.planner.')) localStorage.removeItem(k);
+}
+
+export function clearRecorded() {
+  localStorage.removeItem(RECORDED_KEY);
+  clearPlanner();
+}
+
+/** بصمة التسجيل الحالي لفريق (عشان نعرف إن التقييم المحفوظ اتحسب عليه ولا لأ) */
+export function recordedKey(t: TeamSummary): string {
+  const r = getRecorded();
+  return r && recordedValid(t, r) ? r.moves.map((m) => `${m.out}>${m.in}`).join(',') : '';
+}
+
+export interface RecordedView {
+  moves: { out: number; in: number; outName: string; inName: string }[];
+  hits: number;
+  overBudget: boolean;
+}
+
+/** الفريق بعد التبديلات المسجلة (ولو التسجيل قديم: بيتمسح لوحده، لأن السيرفر بقى شايف الفريق الجديد) */
+export function withRecorded(t: TeamSummary, rows: PlayerRow[]): { team: TeamSummary; recorded: RecordedView | null } {
+  const rec = getRecorded();
+  if (!rec) return { team: t, recorded: null };
+  if (!recordedValid(t, rec)) {
+    if (rec.teamId === t.teamId && t.event >= rec.gw) clearRecorded();
+    return { team: t, recorded: null };
+  }
+  const byId = new Map(rows.map((r) => [r[0], r]));
+  const name = (id: number) => (byId.get(id)?.[1] as string | undefined) ?? t.squad.find((s) => s.id === id)?.name ?? `#${id}`;
+  const r = applyRecorded(t, rec.moves, (id) => {
+    const x = byId.get(id);
+    return x ? { id, name: x[1], team: x[2], elementType: x[3], now: x[4], status: x[5], chance: x[6], news: x[7] } : undefined;
+  });
+  if (!r.applied.length) return { team: t, recorded: null };
+  return { team: r.team, recorded: { moves: r.applied.map((m) => ({ ...m, outName: name(m.out), inName: name(m.in) })), hits: r.hits, overBudget: r.overBudget } };
+}
+
 export interface PlanState {
+  recorded: RecordedView | null;
   loading: boolean;
   error: string;
   result: PlanResult | null;
@@ -47,7 +109,7 @@ const listeners = new Set<() => void>();
 
 /** الخطة (بتتحسب على الموبايل في الـ worker). force: إعادة حساب حتى لو مفيش جديد */
 export function usePlan(force = 0): PlanState {
-  const [st, setSt] = useState<PlanState>({ loading: true, error: '', result: memo?.result ?? null, team: null, prefs: DEFAULT_SETTINGS.plan, offline: false, at: null });
+  const [st, setSt] = useState<PlanState>({ recorded: null, loading: true, error: '', result: memo?.result ?? null, team: null, prefs: DEFAULT_SETTINGS.plan, offline: false, at: null });
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -62,10 +124,12 @@ export function usePlan(force = 0): PlanState {
           if (alive) setSt((s) => ({ ...s, loading: false, team: team.data.pending ? null : team.data, error: 'pending' }));
           return;
         }
-        const key = `${model.data.modelAt}|${model.data.playersAt}|${team.data.team.builtAt}|${JSON.stringify(prefs)}|${team.data.team.freeTransfers.effective}`;
-        if (alive) setSt((s) => ({ ...s, team: team.data, prefs, offline: model.offline || team.offline, at: Math.min(model.at, team.at) }));
+        const w = withRecorded(team.data.team, model.data.players);
+        const view: TeamView = { ...team.data, team: w.team };
+        const key = `${model.data.modelAt}|${model.data.playersAt}|${team.data.team.builtAt}|${JSON.stringify(prefs)}|${w.team.freeTransfers.effective}|${JSON.stringify(w.recorded?.moves ?? [])}`;
+        if (alive) setSt((s) => ({ ...s, team: view, recorded: w.recorded, prefs, offline: model.offline || team.offline, at: Math.min(model.at, team.at) }));
         if (!memo || memo.key !== key || force) {
-          const result = await ask<PlanResult>({ type: 'plan', model: model.data, team: team.data.team, prefs });
+          const result = await ask<PlanResult>({ type: 'plan', model: model.data, team: w.team, prefs });
           memo = { key, result };
           listeners.forEach((l) => l());
         }
@@ -143,6 +207,7 @@ export function useAnalysis(): AnalysisState {
 // ───────────── تقييم الفريق ─────────────
 
 export interface RatingState {
+  recorded: RecordedView | null;
   loading: boolean;
   error: string;
   result: RatingResult | null;
@@ -162,6 +227,8 @@ export interface RatingSummary {
   weak: { name: string; reason: string } | null;
   typicalDiff: number | null;
   at: number;
+  /** التبديلات المسجلة اللي اتحسب عليها (recordedKey) */
+  rec?: string;
 }
 export const lastRatingSummary = (): RatingSummary | null => {
   try {
@@ -184,7 +251,7 @@ async function publicTeam(id: number, gw: number): Promise<RatingTeam> {
  * لفريقك: "علّي تقييمك" وقدام الأول في أول دوري خاص بتتابعه.
  */
 export function useRating(otherId: number | null, force = 0): RatingState {
-  const [st, setSt] = useState<RatingState>({ loading: true, error: '', result: null, team: null, at: null, offline: false });
+  const [st, setSt] = useState<RatingState>({ recorded: null, loading: true, error: '', result: null, team: null, at: null, offline: false });
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -194,14 +261,16 @@ export function useRating(otherId: number | null, force = 0): RatingState {
           if (alive) setSt((s) => ({ ...s, loading: false, error: 'pending' }));
           return;
         }
-        const t = team.data.team;
+        const w = withRecorded(team.data.team, model.data.players);
+        const t = w.team;
         const prefs = settings.data.settings.plan ?? DEFAULT_SETTINGS.plan;
         const price = new Map(model.data.players.map((r) => [r[0], r[4]]));
         const fillSell = (x: RatingTeam): RatingTeam => ({ ...x, squad: x.squad.map((s) => ({ id: s.id, sell: s.sell || (price.get(s.id) as number) || 45 })) });
         const mine: RatingTeam = { key: `entry:${t.teamId}`, name: t.name, squad: t.squad.map((s) => ({ id: s.id, sell: s.sell })), bank: t.bank };
         const other = otherId && otherId !== t.teamId ? otherId : null;
-        const key = `${model.data.modelAt}|${model.data.playersAt}|${t.builtAt}|${other ?? ''}|${JSON.stringify(prefs)}`;
-        if (alive) setSt((s) => ({ ...s, team: team.data, at: Math.min(model.at, team.at), offline: model.offline || team.offline }));
+        const recKey = JSON.stringify(w.recorded?.moves.map((m) => [m.out, m.in]) ?? []);
+        const key = `${model.data.modelAt}|${model.data.playersAt}|${t.builtAt}|${other ?? ''}|${JSON.stringify(prefs)}|${recKey}`;
+        if (alive) setSt((s) => ({ ...s, recorded: w.recorded, team: { ...team.data, team: t }, at: Math.min(model.at, team.at), offline: model.offline || team.offline }));
         let result = rMemo.get(key);
         if (!result || force) {
           let req: RatingTeam = mine;
@@ -226,9 +295,9 @@ export function useRating(otherId: number | null, force = 0): RatingState {
             const pm = new Map(result.players.map((p) => [p.id, p]));
             const w = result.mine.weak[0];
             const sum: RatingSummary = {
-              key: `${model.data.modelAt}|${t.builtAt}`, score: Math.round(result.mine.score), exact: result.exact,
+              key: `${model.data.modelAt}|${t.builtAt}|${recKey}`, score: Math.round(result.mine.score), exact: result.exact,
               weak: w ? { name: pm.get(w.id)?.name ?? '', reason: w.reasons[0] ?? 'better' } : null,
-              typicalDiff: result.mine.typical ? Math.round(result.mine.typical.diff * 10) / 10 : null, at: Date.now(),
+              typicalDiff: result.mine.typical ? Math.round(result.mine.typical.diff * 10) / 10 : null, at: Date.now(), rec: recordedKey(team.data.team),
             };
             localStorage.setItem(SUMMARY_KEY, JSON.stringify(sum));
           }

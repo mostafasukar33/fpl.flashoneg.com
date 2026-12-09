@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { ratingBand, WEAK_LABEL, money, type LineRating, type PlanPlayer, type TeamRating } from '@fpl/core';
 import { useRating } from '../brain';
+import { RecordedBanner } from '../recorded';
 import type { RatingResult, RatingUpgrade } from '../brainTypes';
 import { navigate, useRoute } from '../router';
 import { Btn, Card, ErrorBox, Name, Note, Skeleton, Updated } from '../ui';
@@ -305,6 +306,7 @@ export function Rating() {
           ↻
         </button>
       </header>
+      {!mineIsOther && <RecordedBanner recorded={st.recorded} onChange={() => setForce((x) => x + 1)} />}
       <Score r={r.mine} exact={r.exact} approx={r.mine.approxSell} />
       <Lines r={r.mine} />
       <Weak r={r.mine} pm={pm} teams={teams} />
