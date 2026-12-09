@@ -1,0 +1,126 @@
+/// <reference lib="webworker" />
+/**
+ * الحساب التقيل على الموبايل (D1): الموديل + المساعد (beam أكبر من السيرفر) + Monte Carlo للكباتن + الشيبس،
+ * والـ backtest لصفحة دقة الموديل. كله في Web Worker عشان الواجهة ماتقفش.
+ */
+import {
+  backtest,
+  bestLineup,
+  captainPicks,
+  chipAdvice,
+  evaluateManual,
+  expandPlayers,
+  fitTeamStrength,
+  metrics,
+  planInput,
+  planNext,
+  project,
+  scoringPts,
+  simulate,
+  summarizePlan,
+  toPlanPlayers,
+  unpackFeatures,
+  type ModelDataset,
+  type Move,
+  type PlanInput,
+  type PlanPlayer,
+  type Projection,
+} from '@fpl/core';
+import type { BrainRequest, OptionView, PlanResult, AccuracyResult } from './brainTypes';
+
+let last: { input: PlanInput; players: PlanPlayer[] } | null = null;
+
+function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): PlanResult {
+  const t0 = performance.now();
+  const m = req.model;
+  const features = unpackFeatures(m.features);
+  const strength = fitTeamStrength(m.matches, m.teamIds, { forGw: m.gws[0]!.id, prior: m.prior, iterations: 20 });
+  const slim = expandPlayers(m.players);
+  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring });
+  const projById = new Map<number, Projection>(proj.map((p) => [p.id, p]));
+  const players = toPlanPlayers(proj, slim);
+  const pm = new Map(players.map((p) => [p.id, p]));
+  const gws = m.gws.map((g) => g.id);
+  const input = planInput(req.team, players, gws, req.prefs, 'device');
+  last = { input, players: input.players };
+  const plan = planNext(input);
+  const pts = scoringPts(m.scoring);
+  const haul = new Map<number, number>();
+  const sell = new Map(req.team.squad.map((s) => [s.id, s.sell]));
+  const xpOf = (id: number, g: number) => pm.get(id)?.xp[g] ?? 0;
+  const posOf = (id: number) => pm.get(id)!.pos;
+
+  const options: OptionView[] = plan.options.map((o) => {
+    let bank = req.team.bank;
+    const sl = new Map(sell);
+    let squad = req.team.squad.map((s) => s.id);
+    for (const mv of o.moves) {
+      bank += (sl.get(mv.out) ?? 0) - (pm.get(mv.in)?.price ?? 0);
+      sl.delete(mv.out);
+      sl.set(mv.in, pm.get(mv.in)?.price ?? 0);
+      squad = squad.map((x) => (x === mv.out ? mv.in : x));
+    }
+    const lineup = bestLineup(squad, 0, xpOf, posOf);
+    for (const id of lineup.xi) {
+      if (haul.has(id)) continue;
+      const pr = projById.get(id);
+      if (pr && pr.next.length) haul.set(id, simulate(pr.next, pr.pos, pts, 3000, id).pHaul);
+    }
+    const captains = captainPicks(lineup.xi, pm, haul);
+    const chips = chipAdvice({ ...input, squad: squad.map((id) => ({ id, sell: sl.get(id) ?? 0 })), bank }, req.team.chipsLeft);
+    const summary = summarizePlan({ ...plan, recommended: o.kind, lineup, squadAfter: squad }, players, chips, 'device');
+    return { ...o, lineup, captains, squadAfter: squad, bank, summary, chips };
+  });
+  return {
+    gws,
+    players: input.players,
+    options,
+    recommended: plan.recommended,
+    ft: input.ft,
+    bank: input.bank,
+    modelAt: m.modelAt,
+    upTo: features.gw,
+    ms: Math.round(performance.now() - t0),
+  };
+}
+
+function runManual(moves: Move[][]) {
+  if (!last) return { valid: false, error: 'الخطة لسه متحسبتش', perGw: [], total: 0, baseline: 0 };
+  return evaluateManual(last.input, moves);
+}
+
+async function runAccuracy(token: string): Promise<AccuracyResult> {
+  const res = await fetch('/api/dataset', { headers: { authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const d = (await res.json()) as ModelDataset & { pending?: boolean; ep: Record<string, Record<string, number>>; ours: Record<string, Record<string, number>> };
+  if (d.pending) return { pending: true };
+  const gws = Object.keys(d.gws).map(Number).sort((a, b) => a - b);
+  const to = gws[gws.length - 1] ?? 0;
+  const bt = to >= 6 ? backtest(d, 6, to) : null;
+  // مقارنة بتوقعات FPL الرسمية: الجولات اللي عندنا ليها الاتنين والنتيجة الحقيقية (على اللعيبة اللي لعبت)
+  const vsFpl = Object.keys(d.ep)
+    .map(Number)
+    .filter((g) => d.ours[g] && d.gws[g])
+    .sort((a, b) => a - b)
+    .map((g) => {
+      const rows = d.gws[g]!.filter((r) => r.min > 0);
+      const ours = rows.map((r) => d.ours[g]![r.id] ?? 0);
+      const ep = rows.map((r) => d.ep[g]![r.id] ?? 0);
+      const actual = rows.map((r) => r.pts);
+      return { gw: g, ours: metrics(ours, actual), fpl: metrics(ep, actual) };
+    });
+  return { pending: false, backtest: bt, vsFpl, upTo: to };
+}
+
+self.onmessage = async (e: MessageEvent<BrainRequest & { id: number }>) => {
+  const { id } = e.data;
+  try {
+    let result: unknown;
+    if (e.data.type === 'plan') result = runPlan(e.data);
+    else if (e.data.type === 'manual') result = runManual(e.data.moves);
+    else result = await runAccuracy(e.data.token);
+    (self as unknown as Worker).postMessage({ id, ok: true, result });
+  } catch (err) {
+    (self as unknown as Worker).postMessage({ id, ok: false, error: String((err as Error)?.message ?? err) });
+  }
+};

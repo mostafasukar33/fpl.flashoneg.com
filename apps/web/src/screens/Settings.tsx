@@ -17,7 +17,7 @@ interface Lite {
 
 const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-function Watchlist(p: { ids: number[]; known: Record<number, Lite | PlayerSlim>; teams: Record<string, string>; onChange: (ids: number[]) => void }) {
+function Watchlist(p: { ids: number[]; known: Record<number, Lite | PlayerSlim>; teams: Record<string, string>; onChange: (ids: number[]) => void; empty?: string; max?: number }) {
   const [all, setAll] = useState<Lite[] | null>(null);
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(false);
@@ -56,13 +56,14 @@ function Watchlist(p: { ids: number[]; known: Record<number, Lite | PlayerSlim>;
           })}
         </ul>
       ) : (
-        <p class="mb-3 text-sm text-mute">ضيف لعيبة ناوي تشتريهم: هيوصلك لو سعرهم هيعلى أو حالتهم اتغيرت.</p>
+        <p class="mb-3 text-sm text-mute">{p.empty ?? 'ضيف لعيبة ناوي تشتريهم: هيوصلك لو سعرهم هيعلى أو حالتهم اتغيرت.'}</p>
       )}
       <input
         dir="auto"
         placeholder="دوّر على لاعب (بالإنجليزي)"
         value={q}
         onFocus={loadAll}
+        disabled={p.max !== undefined && p.ids.length >= p.max}
         onInput={(e) => setQ((e.target as HTMLInputElement).value)}
         class="min-h-11 w-full rounded-xl border border-line bg-bg px-3 outline-none focus:border-brand"
       />
@@ -249,6 +250,43 @@ export function Settings() {
 
       <Card title="قايمة المتابعة (Watchlist)">
         <Watchlist ids={s.watchlist} known={known} teams={team?.teams ?? {}} onChange={(ids) => update({ watchlist: ids })} />
+      </Card>
+
+      <Card title="المساعد (الخطة)">
+        <p class="mb-2 text-sm text-mute">قد إيه تحب المساعد يخاطر في التبديلات؟</p>
+        <div class="grid grid-cols-3 gap-2">
+          {([
+            ['safe', 'آمن'],
+            ['balanced', 'متوازن'],
+            ['bold', 'جريء'],
+          ] as const).map(([k, label]) => (
+            <button key={k} onClick={() => update({ plan: { ...s.plan, risk: k } })} class={`min-h-11 rounded-xl border text-sm ${s.plan.risk === k ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-card2'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <p class="mt-1 text-xs text-mute">الآمن مبيعملش -4 إلا لو المكسب واضح، وبيبعد عن اللعيبة اللي مش مضمون يلعبوا.</p>
+
+        <div class="mt-4 flex items-center justify-between gap-2">
+          <span class="text-sm">فلوس تفضل في البنك</span>
+          <span class="flex items-center gap-2">
+            <button aria-label="أقل" class="h-11 w-11 rounded-xl border border-line bg-card2" onClick={() => update({ plan: { ...s.plan, reserve: Math.max(0, s.plan.reserve - 5) } }, 600)}>
+              −
+            </button>
+            <span class="ltr w-14 text-center">{money(s.plan.reserve)}</span>
+            <button aria-label="أكتر" class="h-11 w-11 rounded-xl border border-line bg-card2" onClick={() => update({ plan: { ...s.plan, reserve: Math.min(100, s.plan.reserve + 5) } }, 600)}>
+              +
+            </button>
+          </span>
+        </div>
+
+        <h3 class="mt-4 mb-2 text-sm font-semibold">🔒 متبيعش دول</h3>
+        <Watchlist ids={s.plan.locked} known={known} teams={team?.teams ?? {}} max={15} empty="لعيبة مش عايز المساعد يقترح تبيعهم." onChange={(ids) => update({ plan: { ...s.plan, locked: ids } })} />
+        <h3 class="mt-4 mb-2 text-sm font-semibold">⛔ متشتريش دول</h3>
+        <Watchlist ids={s.plan.banned} known={known} teams={team?.teams ?? {}} max={15} empty="لعيبة مش عايزهم في أي اقتراح." onChange={(ids) => update({ plan: { ...s.plan, banned: ids } })} />
+        <button class="mt-3 min-h-11 text-sm text-brand underline" onClick={() => navigate('/model')}>
+          الموديل دقيق قد إيه؟
+        </button>
       </Card>
 
       <Card title="التبديلات المجانية">

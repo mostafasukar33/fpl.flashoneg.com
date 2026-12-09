@@ -113,6 +113,8 @@ export class Brain extends DurableObject<Env> {
   private sql: SqlStorage;
   /** في الميموري بس: قبل الوقت ده مفيش شغل، فالتشغيلة تطلع من غير ما تقرا حاجة */
   private sleepUntil = 0;
+  /** في الميموري: تشغيلة شغالة دلوقتي (الـ alarm والـ cron ممكن يتداخلوا وقت الـ await) */
+  private running = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -615,6 +617,7 @@ export class Brain extends DurableObject<Env> {
   async tick(scheduledTime: number = Date.now(), force = false): Promise<{ job: string | null; reason?: string; ok?: boolean; note?: string }> {
     const now = Math.max(scheduledTime, Date.now());
     if (!force && now < this.sleepUntil) return { job: null, reason: 'sleep' };
+    if (this.running) return { job: null, reason: 'busy' };
     const st = this.state();
     const job = pickJob(st, now, this.outboxDue(now));
     if (!job) {
@@ -625,12 +628,15 @@ export class Brain extends DurableObject<Env> {
     const t0 = Date.now();
     let ok = true;
     let note = '';
+    this.running = true;
     try {
       note = await this.runJob(job, now);
     } catch (e) {
       ok = false;
       note = String((e as Error).message ?? e).slice(0, 300);
       this.onFailure(job, e, now);
+    } finally {
+      this.running = false;
     }
     const ms = Date.now() - t0;
     if (ok) this.onSuccess(job, now);

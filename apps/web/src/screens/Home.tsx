@@ -1,9 +1,34 @@
 import { useEffect, useState } from 'preact/hooks';
-import { CHIP_AR, money, POS_AR, STATUS_AR, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
+import { CHIP_AR, money, planLine, POS_AR, STATUS_AR, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
 import { ApiError, cachedGet, peekCache, setToken, type Cached } from '../api';
 import { navigate } from '../router';
 import type { TeamView } from '../types';
 import { cairo, Card, ErrorBox, fmt, Name, Skeleton, Updated } from '../ui';
+
+function PlanCard() {
+  const [p, setP] = useState<PlanSummary | null>(null);
+  useEffect(() => {
+    cachedGet<{ server?: PlanSummary; device?: PlanSummary | null }>('/api/plan')
+      .then((r) => {
+        const s = r.data.server;
+        const d = r.data.device;
+        setP(d && s && d.gw === s.gw ? d : s ?? null);
+      })
+      .catch(() => {});
+  }, []);
+  if (!p) return null;
+  return (
+    <Card title={`خطة الجولة ${p.gw}`} action={<button class="min-h-11 px-1 text-sm text-brand" onClick={() => navigate('/plan')}>التفاصيل ←</button>}>
+      <p class="text-sm">{planLine(p)}</p>
+      <p class="mt-1 text-sm">
+        🧢 الكابتن: <Name>{p.captain.name ?? ''}</Name> ({p.captain.xp}) · النايب <Name>{p.vice.name ?? ''}</Name>
+      </p>
+      <p class="mt-1 text-xs text-mute">
+        المتوقع الجولة دي {p.nextPoints} نقطة{p.source === 'device' ? ' · الخطة اللي اخترتها' : ''}
+      </p>
+    </Card>
+  );
+}
 
 function useCountdown(target: number | null) {
   const [now, setNow] = useState(Date.now());
@@ -181,6 +206,8 @@ export function Home() {
       </header>
 
       {v.next && <Countdown gw={v.next.id} at={v.next.deadline_time} />}
+
+      <PlanCard />
 
       <Card title="تنبيهات فريقي" id="alerts">
         {v.issues.length ? (

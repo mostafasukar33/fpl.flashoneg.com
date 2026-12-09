@@ -4,3 +4,4 @@ export * from './features';
 export * from './predict';
 export * from './backtest';
 export * from './montecarlo';
+export * from './players';

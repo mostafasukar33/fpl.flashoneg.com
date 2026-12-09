@@ -68,6 +68,32 @@ if (process.env.TOKEN) {
   await page.goto(BASE + '/status');
   await page.waitForSelector('text=آخر التشغيلات');
   await shot(page, '5-status');
+
+  // المرحلة 2: الخطة (بتتحسب على الموبايل في Web Worker)
+  await page.goto(BASE + '/plan');
+  await page.waitForSelector('text=الكابتن', { timeout: 90_000 });
+  await shot(page, '6-plan');
+  const chips = page.locator('text=الشيبس');
+  if (await chips.count()) {
+    await chips.first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${OUT}/7-chips.png` });
+    console.log('saved', '7-chips');
+  }
+
+  await page.goto(BASE + '/planner');
+  await page.waitForSelector('text=فريقك في الجولة', { timeout: 90_000 });
+  await page.locator('button:has-text("بدّل")').first().click();
+  await page.waitForTimeout(400);
+  const cand = page.locator('ul.max-h-80 li button').first();
+  if (await cand.count()) await cand.click();
+  await page.waitForTimeout(1500);
+  await shot(page, '8-planner');
+  await page.locator('text=امسح الكل').click();
+
+  await page.goto(BASE + '/model');
+  await page.waitForSelector('text=المقارنة', { timeout: 120_000 });
+  await shot(page, '9-model');
   await ctx.close();
 }
 
