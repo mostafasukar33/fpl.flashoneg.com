@@ -39,11 +39,12 @@ import {
   rateTeam,
   RATING_WEIGHTS,
   scoreSquad,
+  swapOptions,
   ratingUpgrades,
   fixtureEase,
   expandStats,
 } from '@fpl/core';
-import type { AnalysisResult, BrainRequest, ModelInputsView, OptionView, PlanResult, AccuracyResult, RatingResult, RateSquadsResult } from './brainTypes';
+import type { AnalysisResult, BrainRequest, ModelInputsView, OptionView, PlanResult, AccuracyResult, RatingResult, RateSquadsResult, SandboxResult, SwapOptionsResult } from './brainTypes';
 
 let last: { input: PlanInput; players: PlanPlayer[] } | null = null;
 /** آخر تقييم لفريقك: أحسن 15 والتوقعات، عشان المخطط يقيّم أي تشكيلة بسرعة */
@@ -268,6 +269,28 @@ function runRateSquads(req: Extract<BrainRequest, { type: 'rateSquads' }>): Rate
   return { ready: true, scores: req.squads.map((sq) => scoreSquad(sq, r.best, r.weights, xpOf, posOf, req.from, req.hits)) };
 }
 
+/** التجربة على الملعب: تقييم التشكيلة (بالخصم) وأحسن 11 في الجولة الجاية. مبتغيرش أي حاجة في الخطة ولا التقييم */
+function runSandbox(req: Extract<BrainRequest, { type: 'sandbox' }>): SandboxResult {
+  const r = rateRef;
+  if (!r) return { ready: false, score: null, lineup: null, players: [] };
+  const xpOf = (id: number, g: number) => r.pm.get(id)?.xp[g] ?? 0;
+  const posOf = (id: number) => r.pm.get(id)?.pos ?? 'MID';
+  const { value: _v, ...lineup } = bestLineup(req.squad, 0, xpOf, posOf);
+  return {
+    ready: true,
+    score: scoreSquad(req.squad, r.best, r.weights, xpOf, posOf, 0, req.hits),
+    lineup,
+    players: req.squad.map((id) => r.pm.get(id)).filter((p): p is PlanPlayer => !!p),
+  };
+}
+
+function runSwapOptions(req: Extract<BrainRequest, { type: 'swapOptions' }>): SwapOptionsResult {
+  const r = rateRef;
+  if (!r) return { ready: false, options: [], players: [] };
+  const options = swapOptions({ players: r.pm, squad: req.squad, out: req.out, budget: req.budget, best: r.best, weights: r.weights, pin: req.pin, query: req.query });
+  return { ready: true, options, players: options.map((o) => r.pm.get(o.id)!) };
+}
+
 function runManual(moves: Move[][]) {
   if (!last) return { valid: false, error: 'الخطة لسه متحسبتش', perGw: [], total: 0, baseline: 0 };
   return evaluateManual(last.input, moves);
@@ -305,6 +328,8 @@ self.onmessage = async (e: MessageEvent<BrainRequest & { id: number }>) => {
     else if (e.data.type === 'analysis') result = runAnalysis(e.data.model);
     else if (e.data.type === 'rating') result = await runRating(e.data);
     else if (e.data.type === 'rateSquads') result = runRateSquads(e.data);
+    else if (e.data.type === 'sandbox') result = runSandbox(e.data);
+    else if (e.data.type === 'swapOptions') result = runSwapOptions(e.data);
     else result = await runAccuracy(e.data.token);
     (self as unknown as Worker).postMessage({ id, ok: true, result });
   } catch (err) {

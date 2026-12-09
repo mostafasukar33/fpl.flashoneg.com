@@ -65,12 +65,13 @@ function Lazy(p: { name: string; props?: Record<string, unknown>; load?: Loader 
 const TABS = [
   { path: '/', label: 'الرئيسية', icon: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z' },
   { path: '/plan', label: 'الخطة', icon: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9' },
+  { path: '/rating', label: 'تقييمي', icon: 'M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z' },
   { path: '/live', label: 'لايف', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2' },
   { path: '/league', label: 'الدوري', icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3' },
   { path: '/more', label: 'المزيد', icon: 'M5 12h.01M12 12h.01M19 12h.01' },
 ];
 /** الشاشات اللي جوه "المزيد": التاب بتاعها يفضل منوّر */
-const MORE = ['/more', '/inbox', '/planner', '/model', '/settings', '/status', '/fdr', '/players', '/player', '/compare', '/prices', '/season', '/install', '/ledger', '/rating'];
+const MORE = ['/more', '/inbox', '/planner', '/model', '/settings', '/status', '/fdr', '/players', '/player', '/compare', '/prices', '/season', '/install', '/ledger'];
 
 function TabBar(p: { path: string; unread: number }) {
   return (

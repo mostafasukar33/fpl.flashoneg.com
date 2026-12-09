@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import highsLoader from 'highs';
 import {
-  bestLineup, bestSquad, fixtureEase, planNext, rateTeam, ratingBand, ratingUpgrades, rng, scoreSquad, squadPoints, typicalSquad, HORIZON_WEIGHTS,
+  bestLineup, bestSquad, fixtureEase, pitchRows, planNext, rateTeam, ratingBand, ratingUpgrades, rng, scoreSquad, squadPoints, swapOptions, typicalSquad, HORIZON_WEIGHTS,
   type FdrRow, type LpSolver, type PlanPlayer, type Position,
 } from '../src/index';
 
@@ -218,5 +218,63 @@ describe('تقييم الفريق (أ)', { timeout: 60000 }, async () => {
     // جولة متأخرة: الجولات اللي قبلها مبتتحسبش
     const late = scoreSquad(squad, r.bestSquad, w, xpOf, posOf, 3);
     expect(late.pts).toBeCloseTo(squadPoints(squad, w.map((x, g) => (g >= 3 ? x : 0)), xpOf, posOf), 6);
+  });
+  it('التجربة على الملعب: الاقتراح الأول، والباقي مترتب بالتقييم وفي الفلوس، والأقوى اللي الفلوس مش هتكفيه بالناقص', () => {
+    const { players, gws } = market(7);
+    const pm = new Map(players.map((p) => [p.id, p]));
+    const xpOf = (id: number, g: number) => pm.get(id)?.xp[g] ?? 0;
+    const posOf = (id: number) => pm.get(id)?.pos ?? 'MID';
+    const w = HORIZON_WEIGHTS.slice(0, gws.length);
+    const best = bestSquad(players, { budget: 1000, weights: w }, highs).squad;
+    // فريق ضعيف في الوسط: أرخص 5 لاعيبة وسط بدل اللي في الأحسن
+    const cheapMid = players.filter((p) => p.pos === 'MID' && !best.includes(p.id)).sort((a, b) => a.price - b.price).slice(0, 5).map((p) => p.id);
+    let k = 0;
+    const squad = best.map((id) => (pm.get(id)!.pos === 'MID' ? cheapMid[k++]! : id));
+    const out = squad.find((id) => pm.get(id)!.pos === 'MID')!;
+    const budget = pm.get(out)!.price + 30;
+    const base = scoreSquad(squad, best, w, xpOf, posOf).score;
+    const pin = players.filter((p) => p.pos === 'MID' && !squad.includes(p.id) && p.price <= budget).sort((a, b) => a.xp[0]! - b.xp[0]!)[0]!.id;
+    const opts = swapOptions({ players: pm, squad, out, budget, best, weights: w, pin });
+    // الاقتراح الأول حتى لو مش الأحسن
+    expect(opts[0]!.id).toBe(pin);
+    expect(opts[0]!.pin).toBe(true);
+    const fits = opts.filter((o) => !o.pin && o.short === 0);
+    const over = opts.filter((o) => !o.pin && o.short > 0);
+    expect(fits.length).toBeGreaterThan(0);
+    for (const o of opts) {
+      expect(pm.get(o.id)!.pos).toBe('MID');
+      expect(squad.includes(o.id)).toBe(false);
+      // التقييم = تقييم التشكيلة بالبديل
+      expect(o.score).toBeCloseTo(scoreSquad(squad.map((x) => (x === out ? o.id : x)), best, w, xpOf, posOf).score, 6);
+      expect(o.short).toBe(Math.max(0, pm.get(o.id)!.price - budget));
+    }
+    for (let j = 1; j < fits.length; j++) expect(fits[j - 1]!.score).toBeGreaterThanOrEqual(fits[j]!.score);
+    // اللي فلوسك مش هتكفيهم: بس اللي هيعلّوا تقييمك عن دلوقتي
+    for (const o of over) expect(o.score).toBeGreaterThan(base);
+    expect(over.length).toBeGreaterThan(0);
+    // ومفيش 4 من نفس النادي في الاختيارات العادية
+    for (const o of [...fits, ...over]) expect(o.club).toBe(false);
+    // أحسن بديل بيعلّي التقييم
+    expect(fits[0]!.score).toBeGreaterThan(base);
+    // البحث بالاسم: بيرجّع حتى اللي غالي
+    const name = pm.get(over[0]?.id ?? fits[0]!.id)!.name;
+    const found = swapOptions({ players: pm, squad, out, budget, best, weights: w, query: name.toUpperCase() });
+    expect(found.some((o) => pm.get(o.id)!.name === name)).toBe(true);
+  });
+
+  it('ترتيب الملعب: الصفوف بترتيب التشكيلة والخطة صح', () => {
+    const { players, gws } = market(8);
+    const pm = new Map(players.map((p) => [p.id, p]));
+    const xpOf = (id: number, g: number) => pm.get(id)?.xp[g] ?? 0;
+    const posOf = (id: number) => pm.get(id)?.pos ?? 'MID';
+    const squad = bestSquad(players, { budget: 1000, weights: HORIZON_WEIGHTS.slice(0, gws.length) }, highs).squad;
+    const lu = bestLineup(squad, 0, xpOf, posOf);
+    const p = pitchRows(squad, lu.xi, lu.bench, posOf);
+    expect(p.rows[0]!.length).toBe(1);
+    expect(p.rows.flat().length).toBe(11);
+    expect(p.bench.length).toBe(4);
+    expect(p.formation).toBe(`${p.rows[1]!.length}-${p.rows[2]!.length}-${p.rows[3]!.length}`);
+    // نفس ترتيب التشكيلة جوه كل صف
+    for (const row of p.rows) for (let j = 1; j < row.length; j++) expect(squad.indexOf(row[j - 1]!)).toBeLessThan(squad.indexOf(row[j]!));
   });
 });

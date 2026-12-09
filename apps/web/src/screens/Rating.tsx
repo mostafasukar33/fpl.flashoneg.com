@@ -2,6 +2,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { ratingBand, WEAK_LABEL, money, type LineRating, type PlanPlayer, type TeamRating } from '@fpl/core';
 import { useRating } from '../brain';
 import { RecordedBanner } from '../recorded';
+import { TryPitch } from '../sandbox';
 import type { RatingResult, RatingUpgrade } from '../brainTypes';
 import { navigate, useRoute } from '../router';
 import { Btn, Card, ErrorBox, Name, Note, Skeleton, Updated } from '../ui';
@@ -252,7 +253,7 @@ export function Rating() {
   const pm = useMemo(() => new Map((r?.players ?? []).map((p) => [p.id, p])), [r]);
   const teams = st.team?.teams ?? {};
   const mineIsOther = !!otherId && otherId !== st.team?.team.teamId;
-  const title = mineIsOther && r ? `تقييم ${r.mine.name}` : 'تقييم الفريق';
+  const title = mineIsOther ? (r ? `تقييم ${r.mine.name}` : 'تقييم الفريق') : 'تقييمي';
 
   const ask = (
     <Card title="قيّم فريق تاني">
@@ -308,6 +309,7 @@ export function Rating() {
       </header>
       {!mineIsOther && <RecordedBanner recorded={st.recorded} onChange={() => setForce((x) => x + 1)} />}
       <Score r={r.mine} exact={r.exact} approx={r.mine.approxSell} />
+      {!mineIsOther && st.team && <TryPitch res={r} team={st.team.team} teams={teams} />}
       <Lines r={r.mine} />
       <Weak r={r.mine} pm={pm} teams={teams} />
       {!mineIsOther && <Upgrades res={r} pm={pm} teams={teams} />}
