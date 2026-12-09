@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { bestLineup, CHIP_AR, leagueCaptain, leagueInsight, leagueStance, money, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
+import { bestLineup, CHIP_AR, leagueCaptain, leagueInsight, leagueStance, money, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type ChipPlanItem, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
 import { api, cachedGet } from '../api';
 import { sendPlan, usePlan } from '../brain';
 import type { OptionView } from '../brainTypes';
@@ -82,9 +82,11 @@ export function Plan() {
   const squadChip = seasonNow && (seasonNow.chip === 'freehit' || seasonNow.chip === 'wildcard') && seasonNow.squad ? seasonNow : null;
   const chipLineup = squadChip ? bestLineup(squadChip.squad!, 0, (id, g) => pm.get(id)?.xp[g] ?? 0, (id) => pm.get(id)?.pos ?? 'MID') : null;
   const checklist: { k: string; text: string }[] = squadChip && chipLineup ? [
-    { k: `chip:${squadChip.chip}`, text: `فعّل ${CHIP_AR[squadChip.chip]} بالـ 15 دول: ${squadChip.squad!.map((id) => pm.get(id)?.name ?? id).join('، ')}` },
+    { k: `chip:${squadChip.chip}`, text: `في صفحة التبديلات في الرسمي: دوس "${CHIP_AR[squadChip.chip]}" وحط الـ 15 اللي في كارت "فريق ${CHIP_AR[squadChip.chip]}" فوق` },
+    { k: `xi:${chipLineup.xi.join(',')}`, text: `الأساسيين: ${chipLineup.xi.map((id) => pm.get(id)?.name).join('، ')}` },
     { k: `c:${chipLineup.captain}`, text: `الكابتن: ${pm.get(chipLineup.captain)?.name}` },
     { k: `v:${chipLineup.vice}`, text: `النايب: ${pm.get(chipLineup.vice)?.name}` },
+    { k: `b:${chipLineup.bench.join(',')}`, text: `الدكة بالترتيب: ${chipLineup.bench.map((id, i) => `${i === 0 ? 'حارس' : i}: ${pm.get(id)?.name}`).join('، ')}` },
     ...(squadChip.chip === 'freehit' && opt.moves.length ? [{ k: 'defer', text: 'متعملش تبديلات الخطة الجولة دي: الفري هيت بيرجّع فريقك بعد الجولة، وتبديلاتك المجانية بتفضل للجولة الجاية' }] : []),
   ] : [
     ...opt.moves.map((m) => ({ k: `mv:${m.out}:${m.in}`, text: `بيع ${pm.get(m.out)?.name} واشتري ${pm.get(m.in)?.name}` })),
@@ -132,6 +134,18 @@ export function Plan() {
           );
         })}
       </div>
+
+      {squadChip && chipLineup && (
+        <SquadChipCard
+          chip={squadChip}
+          lineup={chipLineup}
+          gw={gw!}
+          pm={pm}
+          teams={teams}
+          rec={r.options.find((o) => o.kind === r.recommended) ?? opt}
+          budget={(st.team?.team.bank ?? 0) + (st.team?.team.squad ?? []).reduce((a, x) => a + x.sell, 0)}
+        />
+      )}
 
       <Card title={opt.moves.length ? `التبديلات (${opt.moves.length}${opt.hits ? ` · -${opt.hits * 4}` : ' مجانًا'})` : 'التبديلات'}>
         {opt.moves.length ? (
@@ -197,7 +211,7 @@ export function Plan() {
 
       <LeaguePlay opt={opt} pm={pm} gw={gw!} teamId={st.team?.team.teamId ?? 0} leagues={leaguesOf(st.team)} />
 
-      <Card title={`التشكيلة (${x1(opt.nextPoints)} نقطة متوقعة)`}>
+      <Card title={`${squadChip?.chip === 'freehit' ? 'التشكيلة لو مش هتعمل فري هيت' : 'التشكيلة'} (${x1(opt.nextPoints)} نقطة متوقعة)`}>
         <div class="space-y-2">
           {rows.map(([label, ids]) => (
             <div key={label} class="flex flex-wrap justify-center gap-1.5">
@@ -477,5 +491,126 @@ function Chips(p: { chips: ChipAdvice[]; gw: number }) {
         الشيبس دي بتضيع بعد ديدلاين الجولة {stop}: {stop - p.gw + 1} {stop - p.gw + 1 === 1 ? 'جولة' : 'جولات'} فاضلين.
       </Note>
     </Card>
+  );
+}
+
+const POS_ROWS: [string, PlanPlayer['pos']][] = [['حارس', 'GKP'], ['دفاع', 'DEF'], ['وسط', 'MID'], ['هجوم', 'FWD']];
+
+/** فريق الفري هيت (أو الوايلد كارد) مترتب زي الملعب، والدكة بالترتيب، ومقارنته بالتبديلات العادية بالأرقام */
+function SquadChipCard(p: {
+  chip: ChipPlanItem;
+  lineup: { xi: number[]; bench: number[]; captain: number; vice: number; points: number };
+  gw: number;
+  pm: Map<number, PlanPlayer>;
+  teams: Record<string, string>;
+  rec: OptionView;
+  budget: number;
+}) {
+  const { chip, lineup, pm, teams } = p;
+  const name = CHIP_AR[chip.chip];
+  const xp = (id: number) => pm.get(id)?.xp[0] ?? 0;
+  const cost = chip.squad!.reduce((a, id) => a + (pm.get(id)?.price ?? 0), 0);
+  // المقارنة على الجولة دي: نفس الحسبة اللي خطة الموسم اختارت بيها
+  const viaMoves = p.rec.nextPoints - 4 * p.rec.hits;
+  const viaChip = lineup.points;
+  const diff = viaChip - viaMoves;
+  const alt = chip.alt;
+  const fh = chip.chip === 'freehit';
+  const better = alt ? diff - alt.gain : diff;
+  return (
+    <>
+      <Card title={`فريق ${name} (الجولة ${p.gw})`}>
+        <div class="space-y-2">
+          {POS_ROWS.map(([label, pos]) => {
+            const ids = lineup.xi.filter((id) => pm.get(id)?.pos === pos);
+            return (
+              <div key={pos}>
+                <p class="mb-1 text-center text-xs text-mute">{label}</p>
+                <div class="flex flex-wrap justify-center gap-1.5">
+                  {ids.map((id) => {
+                    const pl = pm.get(id);
+                    return (
+                      <span key={id} class="relative min-w-[5.5rem] rounded-xl bg-card2 px-2.5 py-1.5 text-center text-sm">
+                        {(id === lineup.captain || id === lineup.vice) && (
+                          <span class={`absolute -top-2 -end-1.5 grid h-5 w-5 place-items-center rounded-full text-[12px] font-bold ${id === lineup.captain ? 'bg-brand text-bg' : 'bg-line'}`}>{id === lineup.captain ? 'C' : 'V'}</span>
+                        )}
+                        <Name>{pl?.name ?? ''}</Name>
+                        <span class="block text-xs text-mute">
+                          {teams[pl?.team ?? 0] ?? ''} · {money(pl?.price ?? 0)}
+                        </span>
+                        <span class="block text-xs text-brand">{x1(xp(id))} نقطة</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div class="mt-3 rounded-xl border border-line p-2.5">
+          <p class="mb-1 text-sm font-semibold">الدكة (بالترتيب ده بالظبط)</p>
+          <ol class="space-y-1 text-sm">
+            {lineup.bench.map((id, i) => {
+              const pl = pm.get(id);
+              return (
+                <li key={id} class="flex justify-between gap-2">
+                  <span>
+                    {i === 0 ? '🧤 حارس الدكة' : `${i}. البديل ${['الأول', 'التاني', 'التالت'][i - 1]}`}: <Name>{pl?.name ?? ''}</Name>{' '}
+                    <span class="text-xs text-mute">{teams[pl?.team ?? 0] ?? ''} · {money(pl?.price ?? 0)}</span>
+                  </span>
+                  <span class="text-xs text-mute">{x1(xp(id))}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+        <p class="mt-2 text-xs text-mute">
+          تمن الـ 15: {money(cost)} من فلوسك {money(p.budget)} (فلوس بيع فريقك + البنك). الكابتن C والنايب V.
+        </p>
+      </Card>
+
+      <Card title={`${name} ولا التبديلات المجانية؟`}>
+        <table class="w-full text-sm">
+          <tbody>
+            <tr class="border-b border-line">
+              <td class="py-2">بالتبديلات المجانية ({p.rec.moves.length ? `${p.rec.moves.length === 1 ? 'تبديلة واحدة' : p.rec.moves.length === 2 ? 'تبديلتين' : `${p.rec.moves.length} تبديلات`}${p.rec.hits ? ` و-${p.rec.hits * 4}` : ''}` : 'من غير تبديل'})</td>
+              <td class="py-2 text-end font-semibold">{x1(viaMoves)} نقطة</td>
+            </tr>
+            <tr class="border-b border-line">
+              <td class="py-2">ب{name}</td>
+              <td class="py-2 text-end font-semibold">{x1(viaChip)} نقطة</td>
+            </tr>
+            <tr>
+              <td class="py-2">الفرق الجولة دي</td>
+              <td class={`py-2 text-end font-bold ${diff > 0 ? 'text-brand' : ''}`}>{diff >= 0 ? '+' : ''}{x1(diff)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <ul class="mt-2 space-y-1.5 text-sm">
+          {fh && (
+            <li>
+              • الفري هيت للجولة دي بس. بعدها فريقك بيرجع زي ما هو، وتبديلاتك المجانية مش بتضيع. يعني التبديلات المقترحة مش هتروح عليك: هتعملها الجولة الجاية بدل دي.
+            </li>
+          )}
+          {alt ? (
+            <li>
+              • لو أجّلته، أحسن جولة تانية ليه هي الجولة {alt.gw}، ومكسبه هناك حوالي +{x1(alt.gain)} بس.
+            </li>
+          ) : (
+            <li>• مفيش جولة تانية قبل ما يضيع (الجولة {chip.stopEvent}) هيجيب فيها أكتر من كده.</li>
+          )}
+          <li class="font-semibold">
+            {better > 0
+              ? `👈 الأحسن تلعب ${name} الجولة دي: هتكسب حوالي +${x1(diff)} نقطة متوقعة، وده أكتر من أي جولة تانية بـ ${x1(better)}.`
+              : `👈 الفرق قريب من الصفر، فتلعبه الجولة دي أو تستنى مش هيفرق كتير.`}
+          </li>
+          {fh && better > 0 && diff < 3 && (
+            <li class="text-mute">
+              • الفرق مش كبير (أقل من 3 نقط). لو عاوز تستناه لجولة فيها بلانك أو دبل، المساعد مش شايف واحدة قبل الجولة {chip.stopEvent}، وهو بيضيع بعد ديدلاينها.
+            </li>
+          )}
+        </ul>
+      </Card>
+    </>
   );
 }
