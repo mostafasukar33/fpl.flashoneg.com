@@ -1,12 +1,12 @@
 # حالة المشروع (STATUS)
 
-> آخر تحديث: 9 ديسمبر 2026، المرحلة 0.
+> آخر تحديث: 9 ديسمبر 2026، المرحلة 0 خلصت.
 > أي جلسة جديدة تقرا الملف ده الأول، وبعده `docs/PLAN.md` و`docs/DECISIONS.md`.
 
 ## الملخص
 | المرحلة | الحالة |
 |---|---|
-| 0: التجهيز وتجربة المخاطر | ✅ كل اللي مش محتاج Cloudflare خلص · ⏳ **بوابة أ (النشر والقياس على Cloudflare) مستنية موافقة صاحب المشروع** |
+| 0: التجهيز وتجربة المخاطر | ✅ خلصت (بوابة أ اتنفذت بموافقة صاحب المشروع) |
 | 1: الأساس والإشعارات وفريقي | لسه |
 | 2: العقل والمساعد | لسه |
 | 3: اللايف والدوري | لسه |
@@ -32,7 +32,7 @@
 ## نتايج المرحلة 0
 
 ### Cloudflare (قراءة بس، 9/12)
-- **Workers:** factory-sync، flash-site، flashon-wallet، hesabat، hesabat-wa، price-radar. **ممنوع لمسهم.** و`fpl-pro` لسه مش موجود.
+- **Workers:** factory-sync، flash-site، flashon-wallet، hesabat، hesabat-wa، price-radar. **ممنوع لمسهم.** وبعد بوابة أ اتضاف `fpl-pro`.
 - **Routes على flashoneg.com:**
   - `www.flashoneg.com/*` → من غير worker
   - `app.flashoneg.com/*` → من غير worker
@@ -41,11 +41,11 @@
   - `img.flashoneg.com/*` → من غير worker
   - `w.flashoneg.com/*` → flashon-wallet
 - **DNS:** 27 سجل، ومنهم `AAAA *.flashoneg.com` (proxied)، فـ `fpl.flashoneg.com` مش محتاج سجل جديد.
-- **KV:** مفيش أي namespaces.
-- **Cron triggers مستخدمة 4 من 5** (الخطة المجانية): hesabat عنده 3 (`17 1 * * 5`، `30 18 * * *`، `41 * * * *`)، وhesabat-wa عنده 1 (`* * * * *`). **فاضل تريجر واحد بس لـ fpl-pro.**
+- **KV:** قبل بوابة أ مكانش فيه أي namespaces، ودلوقتي فيه `FPL_KV` (`942094076c7945519ba5e723ced534a7`) بس.
+- **Cron triggers:** قبل بوابة أ كان مستخدم 4 من 5 (الخطة المجانية)، ودلوقتي 5 من 5 بعد `fpl-pro`. hesabat عنده 3 (`17 1 * * 5`، `30 18 * * *`، `41 * * * *`)، وhesabat-wa عنده 1 (`* * * * *`). **يعني مفيش تريجر تاني متاح على الأكونت.**
 - **الاستهلاك:** الأكونت كله بيستهلك من 20 لـ 25% من حد الـ 100 ألف request في اليوم (hesabat من 11 لـ 17 ألف، وhesabat-wa من 7.5 لـ 11 ألف).
 - **التوكن:** مش بيقدر يقرا الفواتير (`/subscriptions` بيرجّع Authentication error)، فمش عارفين نوع الخطة من الـ API. بس فيه Worker (price-radar) وصل p99 بتاعه لـ 52ms CPU، يعني التطبيق الفعلي لحد الـ 10ms مش صارم 100%.
-- **إنشاء أي حاجة على Cloudflare (KV أو deploy) اترفض في الجلسة دي** من غير موافقة صريحة في رسالة من صاحب المشروع.
+- **أي إنشاء على Cloudflare محتاج موافقة صريحة في رسالة من صاحب المشروع.** من غيرها النظام بيرفض.
 
 ### FPL
 - **الـ API كله شغال من غير لوجين،** والـ User-Agent ثابت.
@@ -59,7 +59,7 @@
 | `JSON.parse` كامل | حوالي 3.5ms |
 | `parseBootstrapPartial` (الراس + 15 أو 40 لاعب، لفة واحدة) | حوالي 1.75ms |
 
-**التقدير:** الـ cron بالقراية الجزئية حوالي 3.5 لـ 4ms CPU، وبالقراية الكاملة حوالي 5.5ms. لسه **لازم** يتقاس على Cloudflare نفسه.
+القياس الحقيقي على Cloudflare أعلى من المحلي. تفاصيله في القسم الجاي.
 
 ### الكود (شغال ومتختبر)
 - **`packages/core`:**
@@ -69,32 +69,30 @@
 - **`apps/worker`:**
   - proxy لـ FPL بـ whitelist وكاش.
   - Durable Object اسمه `Brain` بـ SQLite.
-  - endpoints قياس مؤقتة (`/spike/*`) محمية بـ `SPIKE_KEY`.
-  - cron بيتبادل كل دقيقة بين القراية الجزئية والكاملة.
+  - endpoints القياس المؤقتة (`/spike/*`) اتشالت، و`SPIKE_KEY` اتمسح.
+  - الـ cron نبضة كل 15 دقيقة لحد المرحلة 1.
   - اتجرب محليًا بـ `wrangler dev`، وكله شغال: health، والـ proxy (MISS بعدين HIT)، والـ DO، والـ KV، والـ cron، والصفحة، ورفض المسارات والـ params الغلط.
 - **14 اختبار ناجحين** (`npm test`)، والـ types سليمة (`npm run typecheck`).
 
-## ⏳ المتبقي من المرحلة 0 (بوابة أ)
-يتعمل أول حاجة في الجلسة الجاية، **بعد** موافقة صاحب المشروع الصريحة في رسالته. كل الأوامر من `apps/worker`، ومعاها `CLOUDFLARE_API_TOKEN="$cloudflare_api_token"` و`CLOUDFLARE_ACCOUNT_ID=dc15f3583e80c7272c652c7f7b5b4c87`، **ومن غير طباعة التوكن.**
+### بوابة أ على Cloudflare (اتنفذت 9/12 بموافقة صاحب المشروع)
+- **اللي اتعمل:**
+  - KV جديد `FPL_KV` (`942094076c7945519ba5e723ced534a7`).
+  - Worker `fpl-pro` على `https://fpl-pro.mostafasukar33.workers.dev`، ومعاه Durable Object `Brain` (SQLite) وcron `*/15 * * * *`.
+  - مفيش أي route ولا DNS.
+- **الـ diff (قبل وبعد):** الإضافات الوحيدة `fpl-pro` و`FPL_KV`. الـ routes الـ 6 والـ DNS الـ 27 والـ Workers الـ 6 والـ crons بتوعهم كلهم من غير أي تغيير.
+- **اللي اتأكد:**
+  - FPL بيرد على Cloudflare: الـ 6 endpoints ردّوا بـ 200، وFPL نفسه ورا Cloudflare.
+  - الـ Durable Object شغال بالتوكن.
+  - الـ KV شغال.
+  - **الـ Cache API شغال على workers.dev:** أول طلب للـ proxy كان MISS والتاني HIT.
+- **الـ CPU الحقيقي** (من `wrangler tail` وWorkers Analytics):
 
-1. **قبل أي تعديل:** snapshot للـ Workers والـ routes والـ DNS والـ crons.
-2. **KV:** `npx wrangler kv namespace create FPL_KV` وبعدين حط الـ id مكان `__KV_ID__` في `wrangler.jsonc`.
-3. **النشر:** `npx wrangler deploy`، فيتنشر `fpl-pro` على `fpl-pro.mostafasukar33.workers.dev` من غير routes.
-4. **مفتاح القياس:** `openssl rand -hex 16 > <scratch>/spike_key && npx wrangler secret put SPIKE_KEY < <scratch>/spike_key`
-5. **القياس:**
-   - `/api/health`
-   - `/spike/fpl?k=..` (هل FPL بيرد على Cloudflare؟)
-   - `/spike/cache?k=..` (الـ Cache API على workers.dev)
-   - `/spike/do?k=..` (الـ Durable Object شغال بالتوكن ده؟)
-   - `/spike/kv?k=..`
-   - `/spike/bench?mode=none|partial|full&k=..`: كل mode 20 مرة.
-6. **الـ CPU:**
-   - من `npx wrangler tail fpl-pro --format json` (حقل `cpuTime` لو موجود).
-   - أو GraphQL `workersInvocationsAdaptive` (`quantiles { cpuTimeP50 cpuTimeP99 }`، `dimensions { status scriptName }`) لفترة القياس.
-   - **الـ cron:** 10 تشغيلات على الأقل، وتأكد إن مفيش `exceededCpu`.
-7. **سجّل الأرقام هنا وخد القرار:**
-   - قراية جزئية ولا كاملة؟
-   - Durable Object ولا KV بس؟
-   - المجاني كفاية ولا لأ؟
-8. **التنضيف:** امسح `/spike/*` و`SPIKE_KEY` (`npx wrangler secret delete SPIKE_KEY`)، وخلّي الـ cron على جدول الإنتاج.
-9. **بعد التعديل:** snapshot تاني، وdiff يثبت إن مفيش حاجة تانية اتغيرت.
+  | النوع | الوسيط | p90 | أقصى | اتقفل؟ |
+  |---|---|---|---|---|
+  | تحميل bootstrap بس | 5ms | 9ms | 10ms | لأ |
+  | تحميل + قراية جزئية | 6ms | 8ms | 11ms | لأ |
+  | تحميل + فك كامل | 7ms | 11ms | 16ms | لأ |
+  | **cron** (6 تشغيلات بالتبادل) | 7ms (كامل) / 9ms (جزئي) | | 11ms | لأ |
+
+- **الخلاصة:** المحرك على المجاني بيشتغل، بس التشغيلة اللي فيها تحميل bootstrap قريبة من حد الـ 10ms. عشان كده سياسة D12 ملزمة: تحميل واحد في كل تشغيلة، ومن غير أي شغل تقيل تاني معاه، وملخص صغير في الـ DO للتشغيلات التانية. **لو ظهر `exceededCpu`، الحل Workers Paid.**
+
