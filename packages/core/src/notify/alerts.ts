@@ -10,6 +10,7 @@ import type { AlertType } from './settings';
 import type { PlanSummary } from '../plan/build';
 import type { LeagueInsight, MatchEvent, PlanReview } from '../live/league';
 import type { TeamLive } from '../live/live';
+import type { FixtureChange } from '../analysis/analysis';
 
 export interface Alert {
   type: AlertType;
@@ -37,6 +38,7 @@ export const TAGS: Record<AlertType | 'batch', string> = {
   price: 'fpl-price',
   risk: 'fpl-risk',
   report: 'fpl-report',
+  fixtures: 'fpl-fixtures',
   rivals: 'fpl-rivals',
   live: 'fpl-live',
   matchday: 'fpl-matchday',
@@ -531,6 +533,38 @@ export function buildLiveAlert(gw: number, events: (MatchEvent & { mult: number 
 }
 
 // ───────────── 13) النظام ─────────────
+
+/**
+ * إشعار 8: تغيير الماتشات. myTeams = فرق لعيبتي (الماتشات اللي بتأثر عليا بتطلع الأول ومعاها ⭐)
+ */
+export function buildFixturesAlert(changes: FixtureChange[], team: (id: number) => string, myTeams: Set<number>): Alert | null {
+  if (!changes.length) return null;
+  const line = (c: FixtureChange): { text: string; mine: boolean } => {
+    if (c.kind === 'double') return { text: `${team(c.team!)}: دبل في الجولة ${c.gw}`, mine: myTeams.has(c.team!) };
+    if (c.kind === 'blank') return { text: `${team(c.team!)}: بلانك في الجولة ${c.gw} (مالوش ماتش)`, mine: myTeams.has(c.team!) };
+    const f = c.fixture!;
+    const name = `${team(f.home)} × ${team(f.away)}`;
+    const mine = myTeams.has(f.home) || myTeams.has(f.away);
+    if (c.kind === 'postponed') return { text: `${name} اتأجل من الجولة ${f.from}`, mine };
+    if (f.from === null) return { text: `${name} اتحدد في الجولة ${f.to}`, mine };
+    return { text: `${name} اتنقل من الجولة ${f.from} للجولة ${f.to}`, mine };
+  };
+  const lines = changes.map(line).sort((a, b) => Number(b.mine) - Number(a.mine));
+  const mine = lines.filter((l) => l.mine).length;
+  const doubles = changes.filter((c) => c.kind === 'double').length;
+  const blanks = changes.filter((c) => c.kind === 'blank').length;
+  const title = doubles && blanks ? '📅 دبل وبلانك جداد' : doubles ? '📅 دبل جديد' : blanks ? '📅 بلانك جديد' : '📅 ماتشات اتغيرت';
+  const text = lines.map((l) => (l.mine ? '⭐ ' : '') + l.text);
+  return {
+    type: 'fixtures',
+    key: `fixtures:${shortHash(lines.map((l) => l.text).sort().join('|'))}`,
+    title: mine ? `${title} ⭐ بيأثر على فريقك` : title,
+    body: text.slice(0, 3).join('\n') + (text.length > 3 ? `\n+${text.length - 3} كمان` : ''),
+    detail: text.join('\n'),
+    url: '/fdr',
+    urgency: mine ? 'high' : 'normal',
+  };
+}
 
 export function buildSystemAlert(incident: string, title: string, body: string): Alert {
   return { type: 'system', key: `system:${incident}`, title: `🛠️ ${title}`, body, url: '/status', urgency: 'normal' };

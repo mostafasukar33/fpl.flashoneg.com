@@ -7,6 +7,7 @@ export const NOTIF_TYPES = [
   { key: 'injury', label: 'الإصابات وحالة اللعيبة', hint: 'أول ما خبر لاعب عندك أو في قايمة المتابعة يتغير' },
   { key: 'price', label: 'الأسعار', hint: 'بالليل قبل التغيير، ومعاه أثره على فلوس بيعك' },
   { key: 'risk', label: 'خطر الإيقاف والغياب', hint: 'إنذارات الكروت والغياب بسبب الإعارة' },
+  { key: 'fixtures', label: 'تغيير الماتشات', hint: 'ماتش اتأجل، أو دبل أو بلانك جديد في الجولات الجاية' },
   { key: 'rivals', label: 'المنافسين بعد الديدلاين', hint: 'كباتن وشيبس دورياتك، واللعيبة اللي ممكن تخسّرك أو تكسّبك' },
   { key: 'live', label: 'لايف وقت الماتشات', hint: 'جول أو أسيست أو كارت أحمر للعيبتك، والبونص المبدئي. ممكن تبقى كتير' },
   { key: 'matchday', label: 'نهاية يوم الماتشات', hint: 'نقطك النهارده وترتيبك اللايف في دورياتك' },
@@ -48,7 +49,7 @@ export interface PlanSettings {
 export const DEFAULT_SETTINGS: DeviceSettings = {
   teamId: null,
   leagues: [],
-  notify: { deadline24: true, deadline2: true, plan: true, injury: true, price: true, risk: true, rivals: true, live: false, matchday: true, report: true, system: true },
+  notify: { deadline24: true, deadline2: true, plan: true, injury: true, price: true, risk: true, fixtures: true, rivals: true, live: false, matchday: true, report: true, system: true },
   quiet: { enabled: true, start: '00:00', end: '08:00' },
   watchlist: [],
   ftOverride: null,

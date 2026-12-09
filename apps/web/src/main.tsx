@@ -14,6 +14,22 @@ import { Model } from './screens/Model';
 import { Live } from './screens/Live';
 import { League } from './screens/League';
 import { More } from './screens/More';
+import { Skeleton } from './ui';
+import type { FunctionComponent } from 'preact';
+
+/** صفحات التحليل بتتحمل لما تتفتح بس (الحزمة الأولى تفضل صغيرة) */
+const cache = new Map<string, FunctionComponent<any>>();
+function Lazy(p: { name: string; load: () => Promise<Record<string, FunctionComponent<any>>> }) {
+  const [C, setC] = useState<FunctionComponent<any> | null>(() => cache.get(p.name) ?? null);
+  useEffect(() => {
+    if (C) return;
+    p.load().then((m) => {
+      cache.set(p.name, m[p.name]!);
+      setC(() => m[p.name]!);
+    });
+  }, [p.name]);
+  return C ? <C /> : <main class="px-4 pt-safe"><Skeleton h="h-96" /></main>;
+}
 
 const TABS = [
   { path: '/', label: 'الرئيسية', icon: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z' },
@@ -23,7 +39,7 @@ const TABS = [
   { path: '/more', label: 'المزيد', icon: 'M5 12h.01M12 12h.01M19 12h.01' },
 ];
 /** الشاشات اللي جوه "المزيد": التاب بتاعها يفضل منوّر */
-const MORE = ['/more', '/inbox', '/planner', '/model', '/settings', '/status'];
+const MORE = ['/more', '/inbox', '/planner', '/model', '/settings', '/status', '/fdr', '/players', '/player', '/compare', '/prices'];
 
 function TabBar(p: { path: string; unread: number }) {
   return (
@@ -143,6 +159,11 @@ function App() {
   else if (path === '/live') screen = <Live />;
   else if (path === '/league') screen = <League key={search} />;
   else if (path === '/more') screen = <More unread={unread} />;
+  else if (path === '/fdr') screen = <Lazy name="Fdr" load={() => import('./screens/Fdr')} />;
+  else if (path === '/players') screen = <Lazy key={search} name="Players" load={() => import('./screens/Players')} />;
+  else if (path === '/player') screen = <Lazy key={search} name="Player" load={() => import('./screens/Player')} />;
+  else if (path === '/compare') screen = <Lazy key={search} name="Compare" load={() => import('./screens/Compare')} />;
+  else if (path === '/prices') screen = <Lazy name="Prices" load={() => import('./screens/Prices')} />;
   else screen = <Home key={tick} />;
 
   const showTabs = authed && path !== '/onboarding';

@@ -2,9 +2,9 @@
  * واجهة الـ Web Worker: بنبعت طلب ونستنى الرد. والخطة بتتحسب مرة واحدة وبتفضل في الميموري لحد ما الموديل أو الفريق يتغير.
  */
 import { useEffect, useState } from 'preact/hooks';
-import { DEFAULT_SETTINGS, type Move, type PlanSettings } from '@fpl/core';
+import { DEFAULT_SETTINGS, expandStats, type Move, type PlanSettings, type PlayerStats } from '@fpl/core';
 import { api, cachedGet, getToken } from './api';
-import type { AccuracyResult, BrainRequest, ManualResult, ModelInputsView, PlanResult } from './brainTypes';
+import type { AccuracyResult, AnalysisResult, BrainRequest, ManualResult, ModelInputsView, PlanResult } from './brainTypes';
 import type { SettingsView, TeamView } from './types';
 
 let worker: Worker | null = null;
@@ -92,4 +92,50 @@ export async function sendPlan(summary: unknown): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export interface AnalysisState {
+  loading: boolean;
+  error: string;
+  model: ModelInputsView | null;
+  result: AnalysisResult | null;
+  stats: Map<number, PlayerStats>;
+  team: (id: number) => string;
+  at: number | null;
+  offline: boolean;
+}
+
+let aMemo: { key: string; model: ModelInputsView; result: AnalysisResult; stats: Map<number, PlayerStats> } | null = null;
+
+/** بيانات صفحات التحليل: الموديل من /api/model (نفس الكاش)، والحساب في الـ worker مرة واحدة لكل نسخة موديل */
+export function useAnalysis(): AnalysisState {
+  const teamFn = (m: ModelInputsView | null) => (id: number) => m?.teamNames?.[id] ?? `#${id}`;
+  const [st, setSt] = useState<AnalysisState>(() => ({
+    loading: !aMemo, error: '', model: aMemo?.model ?? null, result: aMemo?.result ?? null, stats: aMemo?.stats ?? new Map(), team: teamFn(aMemo?.model ?? null), at: null, offline: false,
+  }));
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const m = await cachedGet<ModelInputsView>('/api/model');
+        if (m.data.pending) {
+          if (alive) setSt((s) => ({ ...s, loading: false, error: 'pending' }));
+          return;
+        }
+        const key = `${m.data.modelAt}|${m.data.playersAt}`;
+        if (!aMemo || aMemo.key !== key) {
+          const result = await ask<AnalysisResult>({ type: 'analysis', model: m.data });
+          aMemo = { key, model: m.data, result, stats: expandStats(m.data.stats ?? []) };
+        }
+        const a = aMemo;
+        if (alive) setSt({ loading: false, error: '', model: a.model, result: a.result, stats: a.stats, team: teamFn(a.model), at: m.at, offline: m.offline });
+      } catch (e) {
+        if (alive) setSt((s) => ({ ...s, loading: false, error: String((e as Error).message ?? e) }));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return st;
 }

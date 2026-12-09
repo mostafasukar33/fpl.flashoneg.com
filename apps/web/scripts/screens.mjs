@@ -108,6 +108,27 @@ if (process.env.TOKEN) {
   await page.goto(BASE + '/more');
   await page.waitForSelector('text=دقة الموديل');
   await shot(page, '12-more');
+  // المرحلة 4: التحليل
+  await page.goto(BASE + '/fdr');
+  await page.waitForSelector('table td', { timeout: 30000 });
+  await shot(page, '13-fdr');
+  await page.goto(BASE + '/players');
+  await page.waitForSelector('text=لاعب', { timeout: 30000 });
+  await page.waitForSelector('li button[aria-label="قارن"]');
+  const cmp = page.locator('li button[aria-label="قارن"]');
+  await cmp.nth(0).click();
+  await cmp.nth(1).click();
+  await shot(page, '14-players');
+  await page.locator('li button.text-start').first().click();
+  await page.waitForSelector('text=آخر الجولات');
+  await page.waitForSelector('table tbody tr', { timeout: 30000 });
+  await shot(page, '15-player');
+  await page.goto(BASE + '/compare?ids=' + (await page.evaluate(() => JSON.parse(localStorage.getItem('fpl.compare') ?? '[]').join(','))));
+  await page.waitForSelector('text=متوقع 6 جولات', { timeout: 30000 });
+  await shot(page, '16-compare');
+  await page.goto(BASE + '/prices');
+  await page.waitForSelector('text=هيغلى', { timeout: 30000 });
+  await shot(page, '17-prices');
   await ctx.close();
 }
 

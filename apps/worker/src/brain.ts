@@ -4,6 +4,11 @@ import {
   buildLiveAlert,
   buildMatchdayAlert,
   buildRivalsAlert,
+  buildFixturesAlert,
+  compactStats,
+  fixtureChanges,
+  type FixtureChange,
+  type StatRow,
   finishedMatchdays,
   leagueInsight,
   leagueLive,
@@ -67,7 +72,7 @@ import { EMPTY_BRAIN, EMPTY_LIVE, EMPTY_STATE, INTERVALS, lastDeadline, nextWake
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-export const VERSION = 'phase3-2026-12-09';
+export const VERSION = 'phase4-2026-12-09';
 
 export interface ApiResult {
   status: number;
@@ -157,6 +162,12 @@ export class Brain extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, job TEXT NOT NULL, reason TEXT, ok INTEGER NOT NULL,
         ms INTEGER NOT NULL, note TEXT);
     `);
+    // المرحلة 4: إحصائيات التحليل بتيجي مع تحميل كل اللعيبة، فلو مش موجودة نحمّلهم في أول فرصة بدل ما نستنى 6 ساعات
+    const st = this.getMeta<EngineState>('engine');
+    if (st?.brain?.allPlayersAt && !this.getMetaRaw('stats')) {
+      st.brain.allPlayersAt = 0;
+      this.setMeta('engine', st);
+    }
   }
 
   // ───────────────────────── meta ─────────────────────────
@@ -905,7 +916,31 @@ export class Brain extends DurableObject<Env> {
         if (ev >= nextGw) horizon.push(slimFixture(f));
       }
     }
+    const prevFx = this.getMeta<Fixture[]>('fx');
+    const prevGws = this.getMeta<number[]>('fxGws');
     this.setMeta('fx', horizon);
+    const horizonGws = events.filter((e) => e >= nextGw);
+    this.setMeta('fxGws', horizonGws);
+    // إشعار 8: الفرق عن النسخة اللي فاتت، على الجولات اللي في النسختين بس
+    let changeNote = '';
+    if (prevFx && prevGws) {
+      const both = horizonGws.filter((g) => prevGws.includes(g));
+      const changes = fixtureChanges(prevFx, horizon, both);
+      if (changes.length) {
+        this.setMeta('fxChanges', { at: now, changes });
+        const names = new Map((boot?.teams ?? []).map((t) => [t.id, t.short_name]));
+        const tname = (id: number) => names.get(id) ?? `#${id}`;
+        const players = this.playersMap();
+        let n = 0;
+        for (const dev of this.devices()) {
+          const team = this.teamSummary(dev.s.teamId, dev.s, players);
+          const mine = new Set((team?.squad ?? []).map((p) => players.get(p.id)?.team).filter((t): t is number => !!t));
+          const alert = buildFixturesAlert(changes, tname, mine);
+          if (alert && this.enqueue(dev, alert, now)) n++;
+        }
+        changeNote = `, ${changes.length} changes, ${n} alerts`;
+      }
+    }
     const st2 = this.state();
     st2.matchWindows = windows.filter((w) => w.end > now - HOUR);
     st2.lastRun.fixtures = now;
@@ -916,7 +951,7 @@ export class Brain extends DurableObject<Env> {
     for (const d of this.devices())
       this.sql.exec('DELETE FROM inbox WHERE device_id = ? AND id < (SELECT MIN(id) FROM (SELECT id FROM inbox WHERE device_id = ? ORDER BY id DESC LIMIT ?))', d.id, d.id, LIMITS.inboxKeep);
     this.setMeta('engine', st2);
-    return `${windows.length} live fixtures, ${horizon.length} horizon fixtures (GW${events.join(',')})`;
+    return `${windows.length} live fixtures, ${horizon.length} horizon fixtures (GW${events.join(',')})${changeNote}`;
   }
 
   private jobDeadline(kind: 'deadline24' | 'deadline2', gw: number, now: number): string {
@@ -973,6 +1008,8 @@ export class Brain extends DurableObject<Env> {
     const full = JSON.parse(text) as Record<string, any>;
     const rows = compactPlayers(full.elements as Record<string, any>[]);
     this.setMeta('allPlayers', { at: now, rows } satisfies AllPlayers);
+    // إحصائيات التحليل (المرحلة 4): نفس التحميل، من غير طلب زيادة
+    this.setMeta('stats', compactStats(full.elements as Record<string, any>[]));
     this.setMeta('teamPrior', { ids: (full.teams as any[]).map((t) => t.id), prior: priorFromBootstrap(full.teams) });
     this.setMeta('scoring', full.game_config?.scoring ?? null);
     const events = full.events as { id: number; finished: boolean; data_checked: boolean; is_next: boolean; deadline_time: string }[];
@@ -1129,7 +1166,18 @@ export class Brain extends DurableObject<Env> {
     const inp = this.modelInputs();
     if (!inp) return { status: 200, body: { pending: true } };
     const st = this.state();
-    return { status: 200, body: null, raw: JSON.stringify({ ...inp, modelAt: st.brain.modelAt }) };
+    const boot = this.boot();
+    return {
+      status: 200,
+      body: null,
+      raw: JSON.stringify({
+        ...inp,
+        modelAt: st.brain.modelAt,
+        stats: this.getMeta<StatRow[]>('stats') ?? [],
+        teamNames: Object.fromEntries((boot?.teams ?? []).map((t) => [t.id, t.short_name])),
+        fixtureChanges: this.getMeta<{ at: number; changes: FixtureChange[] }>('fxChanges'),
+      }),
+    };
   }
 
   private planView(dev: DeviceRow & { s: DeviceSettings }): ApiResult {

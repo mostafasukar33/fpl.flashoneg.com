@@ -10,6 +10,7 @@ import {
   chipAdvice,
   evaluateManual,
   expandPlayers,
+  fdrTable,
   fitTeamStrength,
   metrics,
   planInput,
@@ -26,7 +27,7 @@ import {
   type PlanPlayer,
   type Projection,
 } from '@fpl/core';
-import type { BrainRequest, OptionView, PlanResult, AccuracyResult } from './brainTypes';
+import type { AnalysisResult, BrainRequest, ModelInputsView, OptionView, PlanResult, AccuracyResult } from './brainTypes';
 
 let last: { input: PlanInput; players: PlanPlayer[] } | null = null;
 
@@ -84,6 +85,23 @@ function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): PlanResult {
   };
 }
 
+function runAnalysis(m: ModelInputsView): AnalysisResult {
+  const t0 = performance.now();
+  const features = unpackFeatures(m.features);
+  const strength = fitTeamStrength(m.matches, m.teamIds, { forGw: m.gws[0]!.id, prior: m.prior, iterations: 20 });
+  const slim = expandPlayers(m.players);
+  const proj = project({ players: slim, features, strength, fixtures: m.fixtures, gws: m.gws, scoring: m.scoring });
+  const r1 = (x: number) => Math.round(x * 10) / 10;
+  const gws = m.gws.map((g) => g.id);
+  return {
+    gws,
+    fdr: fdrTable(strength, m.fixtures, gws, m.teamIds),
+    xp: Object.fromEntries(proj.map((p) => [p.id, p.xp.map(r1)])),
+    pStart: Object.fromEntries(proj.map((p) => [p.id, Math.round(p.rates.pStart * (p.avail[0] ?? 1) * 100) / 100])),
+    ms: Math.round(performance.now() - t0),
+  };
+}
+
 function runManual(moves: Move[][]) {
   if (!last) return { valid: false, error: 'الخطة لسه متحسبتش', perGw: [], total: 0, baseline: 0 };
   return evaluateManual(last.input, moves);
@@ -118,6 +136,7 @@ self.onmessage = async (e: MessageEvent<BrainRequest & { id: number }>) => {
     let result: unknown;
     if (e.data.type === 'plan') result = runPlan(e.data);
     else if (e.data.type === 'manual') result = runManual(e.data.moves);
+    else if (e.data.type === 'analysis') result = runAnalysis(e.data.model);
     else result = await runAccuracy(e.data.token);
     (self as unknown as Worker).postMessage({ id, ok: true, result });
   } catch (err) {

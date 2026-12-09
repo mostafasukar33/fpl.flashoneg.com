@@ -1,4 +1,5 @@
 import type {
+  FdrRow, FixtureChange, StatRow,
   BacktestResult, CaptainPick, ChipAdvice, Fixture, Lineup, Metrics, Move, PlanOption, PlanPlayer, PlanSettings, PlanSummary, PlayerRow,
   ScoringConfig, TeamMatch, TeamSummary,
 } from '@fpl/core';
@@ -16,12 +17,28 @@ export interface ModelInputsView {
   scoring: ScoringConfig | null;
   playersAt: number;
   modelAt: number;
+  /** المرحلة 4: إحصائيات كل اللعيبة، وأسامي الفرق، وآخر تغيير في الماتشات */
+  stats?: StatRow[];
+  teamNames?: Record<string, string>;
+  fixtureChanges?: { at: number; changes: FixtureChange[] } | null;
 }
 
 export type BrainRequest =
   | { type: 'plan'; model: ModelInputsView; team: TeamSummary; prefs: PlanSettings }
   | { type: 'manual'; moves: Move[][] }
-  | { type: 'accuracy'; token: string };
+  | { type: 'accuracy'; token: string }
+  | { type: 'analysis'; model: ModelInputsView };
+
+/** التحليل: جدول الماتشات من موديلنا + توقع كل لاعب على الأفق */
+export interface AnalysisResult {
+  gws: number[];
+  fdr: FdrRow[];
+  /** id ← نقط متوقعة لكل جولة في الأفق */
+  xp: Record<number, number[]>;
+  /** احتمال يبدأ الجولة الجاية */
+  pStart: Record<number, number>;
+  ms: number;
+}
 
 export interface OptionView extends PlanOption {
   lineup: Lineup;
