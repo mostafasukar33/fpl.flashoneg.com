@@ -14,7 +14,8 @@
     "icons": "NODE_PATH=$(npm root -g) node apps/web/scripts/icons.mjs",
     "baseline": "NODE_USE_ENV_PROXY=1 vite-node scripts/baseline.ts",
     "train": "NODE_USE_ENV_PROXY=1 vite-node scripts/train.ts --",
-    "season-sim": "NODE_USE_ENV_PROXY=1 vite-node scripts/season-sim.ts --"
+    "season-sim": "NODE_USE_ENV_PROXY=1 vite-node scripts/season-sim.ts --",
+    "real-check": "NODE_USE_ENV_PROXY=1 vite-node scripts/real-check.ts --"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260702.1",
