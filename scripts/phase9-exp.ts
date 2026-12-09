@@ -45,6 +45,9 @@ const variants: Record<string, V[]> = {
     { key: 'الوايلد كارد × 1 + البنش بوست بعده', o: { plan: { recommendBold: true, hitMargin: 0.75 }, bbAfterWc: true, wcScale: 1 } },
     { key: 'الوايلد كارد × 2.4 + البنش بوست بعده', o: { plan: { recommendBold: true, hitMargin: 0.75 }, bbAfterWc: true, wcScale: 2.4 } },
   ],
+  hitsSoon: [
+    { key: 'الجريء هامش 0.75 + من غير -4 قبل وايلد/فري هيت بـ 3', o: { plan: { recommendBold: true, hitMargin: 0.75 }, noHitsBeforeChip: 3 } },
+  ],
   hits2: [
     { key: 'المنشور', o: { plan: { recommendBold: false, hitMargin: 1.5 } } },
     { key: 'الجريء هامش 0.5', o: { plan: { recommendBold: true, hitMargin: 0.5 } } },

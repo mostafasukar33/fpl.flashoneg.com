@@ -44,6 +44,8 @@ export interface SimOptions {
   /** المرحلة 9 (ج): بدل WC_SCALE، والبنش بوست بعد الوايلد كارد (D43) */
   wcScale?: number;
   bbAfterWc?: boolean;
+  /** المرحلة 9: من غير -4 لو خطة الشيبس فيها وايلد كارد أو فري هيت خلال الجولات دي (الـ -4 بتروح على الفاضي) */
+  noHitsBeforeChip?: number;
   /** المرحلة 9 (ج): الشيبة دي تتلعب في الجولة دي بالعافية (عشان نقيس مكسبها الحقيقي قدام من غيرها) */
   forceChip?: { chip: ChipName; gw: number };
   startNoise?: number;
@@ -221,6 +223,7 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
 
       // الشيبس: أنهي شيبة الجولة دي
       let chip: ChipName | null = null;
+      let chipSoon = false;
       let chipSquad: number[] | null = null;
       const open = windows.map((w, k) => ({ w, k })).filter(({ w, k }) => !usedChips.has(k) && w.stopEvent >= t && w.startEvent <= 38);
       const avail = open.filter(({ w }) => w.startEvent <= t);
@@ -235,6 +238,8 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
         const vals = chipValues(si);
         const pl = seasonChipPlan(si, vals);
         const now = pl.items.find((it) => it.gw === t);
+        const soon = o.noHitsBeforeChip ?? 0;
+        if (soon) chipSoon = pl.items.some((it) => (it.chip === 'wildcard' || it.chip === 'freehit') && it.gw > t && it.gw <= t + soon && !it.open && !it.wait);
         if (now) {
           chip = now.chip;
           if (now.squad) chipSquad = now.squad;
@@ -293,7 +298,7 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
         }
         // التبديلات المجانية بتتشال زي ما هي (قواعد 2024/25+)
       } else if (transfers === 'assistant') {
-        const plan = planNext(squadInput());
+        const plan = planNext(chipSoon ? { ...squadInput(), recommendBold: false } : squadInput());
         const opt = plan.options.find((x) => x.kind === plan.recommended)!;
         for (const m of opt.moves) {
           const h = holding.find((x) => x.id === m.out)!;
