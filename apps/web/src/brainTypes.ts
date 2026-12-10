@@ -1,4 +1,4 @@
-import type { SquadScore } from '@fpl/core';
+import type { SquadScore, SwapOption } from '@fpl/core';
 import type {
   FdrRow, FixtureChange, StatRow,
   BacktestResult, CaptainPick, SeasonChipPlan, ChipAdvice, Fixture, Lineup, Metrics, Move, PlanOption, PlanPlayer, PlanSettings, PlanSummary, PlayerRow,
@@ -34,7 +34,25 @@ export type BrainRequest =
   | { type: 'accuracy'; token: string }
   | { type: 'analysis'; model: ModelInputsView }
   | { type: 'rating'; model: ModelInputsView; team: RatingTeam; prefs: PlanSettings; upgrades?: TeamSummary | null; rivals?: RatingTeam[] }
-  | { type: 'rateSquads'; squads: number[][]; from: number; hits: number };
+  | { type: 'rateSquads'; squads: number[][]; from: number; hits: number }
+  | { type: 'sandbox'; squad: number[]; hits: number }
+  | { type: 'swapOptions'; squad: number[]; out: number; budget: number; pin: number | null; query: string };
+
+/** التجربة على الملعب ("تقييمي"، D57): تقييم التشكيلة وتشكيلتها في الجولة الجاية. ready=false: التقييم لسه متحسبش */
+export interface SandboxResult {
+  ready: boolean;
+  score: SquadScore | null;
+  lineup: Lineup | null;
+  /** لعيبة التشكيلة */
+  players: PlanPlayer[];
+}
+
+/** بدايل لاعب في التجربة، ولعيبتهم */
+export interface SwapOptionsResult {
+  ready: boolean;
+  options: SwapOption[];
+  players: PlanPlayer[];
+}
 
 /** تقييم سريع لتشكيلات في المخطط (قدام أحسن 15 اللي اتحسبت في آخر تقييم لفريقك). ready=false: التقييم لسه متحسبش */
 export interface RateSquadsResult {

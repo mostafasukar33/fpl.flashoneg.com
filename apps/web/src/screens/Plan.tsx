@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { bestLineup, CHIP_AR, chipToPlay, leagueCaptain, leagueInsight, leagueStance, money, standingsPages, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type ChipPlanItem, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
+import { bestLineup, CHIP_AR, chipToPlay, ownLineup, pitchRows, leagueCaptain, leagueInsight, leagueStance, money, standingsPages, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type ChipPlanItem, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
 import { api, cachedGet } from '../api';
 import { sendPlan, usePlan } from '../brain';
 import type { OptionView } from '../brainTypes';
 import { navigate } from '../router';
+import { Pitch, Spot } from '../pitch';
 import { RecordButton, RecordedBanner } from '../recorded';
 import { Btn, cairo, Card, ErrorBox, Name, Note, Range, Skeleton, Updated } from '../ui';
 
@@ -44,6 +45,8 @@ export function Plan() {
   const gw = r?.gws[0];
   const { done, toggle } = useChecklist(gw);
   const [sent, setSent] = useState('');
+  // كارت التشكيلة: تشكيلتك الحقيقية ولا المقترح (D59). بيفتح على تشكيلتك
+  const [lineView, setLineView] = useState<'mine' | 'plan'>('mine');
 
   // الخطة المختارة تتبعت للسيرفر عشان التذكير يمشي عليها
   useEffect(() => {
@@ -97,12 +100,43 @@ export function Plan() {
     { k: `b:${opt.lineup.bench.join(',')}`, text: `البنش بالترتيب: ${opt.lineup.bench.map((id) => pm.get(id)?.name).join('، ')}` },
     ...(chipNow ? [{ k: `chip:${chipNow.chip}`, text: `فعّل ${CHIP_AR[chipNow.chip]}` }] : []),
   ];
-  const rows: [string, number[]][] = [
-    ['حارس', opt.lineup.xi.filter((id) => pm.get(id)?.pos === 'GKP')],
-    ['دفاع', opt.lineup.xi.filter((id) => pm.get(id)?.pos === 'DEF')],
-    ['وسط', opt.lineup.xi.filter((id) => pm.get(id)?.pos === 'MID')],
-    ['هجوم', opt.lineup.xi.filter((id) => pm.get(id)?.pos === 'FWD')],
-  ];
+  // التشكيلة على الملعب (للعرض بس، D58): المقترح بترتيب الفريق بعد التبديلات
+  const posOf = (id: number) => pm.get(id)?.pos ?? 'MID';
+  const layout = pitchRows([...new Set([...opt.squadAfter, ...opt.lineup.xi, ...opt.lineup.bench])], opt.lineup.xi, opt.lineup.bench, posOf);
+  // تشكيلتي (D59): الـ 15 بتوعك بأماكنهم من آخر ديدلاين، والتبديلات المسجلة في نفس مكان اللي خرج
+  const me = st.team?.team;
+  const own = me ? ownLineup(me.squad) : null;
+  const showOwn = lineView === 'mine' && !!own;
+  const ownLayout = own ? pitchRows([...own.xi, ...own.bench], own.xi, own.bench, posOf) : null;
+  const ownPts = own ? own.xi.reduce((a, id) => a + (pm.get(id)?.xp[0] ?? 0), 0) + (pm.get(own.captain)?.xp[0] ?? 0) : 0;
+  const sold = new Set(opt.moves.map((m) => m.out));
+  const bought = new Set(opt.moves.map((m) => m.in));
+  const mine = (id: number) => me?.squad.find((s) => s.id === id);
+  const club = (id: number) => teams[pm.get(id)?.team ?? mine(id)?.team ?? 0] ?? '';
+  const spot = (id: number, lu: { captain: number; vice: number }, label?: string) => (
+    <Spot
+      key={id}
+      name={pm.get(id)?.name ?? mine(id)?.name ?? ''}
+      club={club(id)}
+      sub={`${club(id)} ${x1(pm.get(id)?.xp[0] ?? 0)}`}
+      captain={id === lu.captain}
+      vice={id === lu.vice}
+      moved={!showOwn && bought.has(id)}
+      gone={showOwn && sold.has(id)}
+      label={label}
+    />
+  );
+  const shown = showOwn && own && ownLayout ? { lu: own, layout: ownLayout } : { lu: opt.lineup, layout };
+  const planPts = (
+    <>
+      {x1(opt.nextPoints)}
+      {opt.hits > 0 && (
+        <span class="text-xs text-mute">
+          {' '}(قبل خصم الـ <bdi dir="ltr">-{opt.hits * 4}</bdi>)
+        </span>
+      )}
+    </>
+  );
 
   return (
     <main class="pt-safe space-y-3 px-4">
@@ -216,32 +250,60 @@ export function Plan() {
 
       <LeaguePlay opt={opt} pm={pm} gw={gw!} teamId={st.team?.team.teamId ?? 0} leagues={leaguesOf(st.team)} />
 
-      <Card title={`${squadChip?.chip === 'freehit' ? 'التشكيلة لو مش هتعمل فري هيت' : 'التشكيلة'} (${x1(opt.nextPoints)} نقطة متوقعة)`}>
-        <div class="space-y-2">
-          {rows.map(([label, ids]) => (
-            <div key={label} class="flex flex-wrap justify-center gap-1.5">
-              {ids.map((id) => {
-                const p = pm.get(id);
-                return (
-                  <span key={id} class="relative rounded-xl bg-card2 px-2.5 py-1.5 text-center text-sm">
-                    {(id === cap || id === vice) && (
-                      <span class={`absolute -top-2 -end-1.5 grid h-5 w-5 place-items-center rounded-full text-[12px] font-bold ${id === cap ? 'bg-brand text-bg' : 'bg-line'}`}>{id === cap ? 'C' : 'V'}</span>
-                    )}
-                    <Name>{p?.name ?? ''}</Name>
-                    <span class="block text-xs text-mute">{x1(p?.xp[0] ?? 0)}</span>
-                  </span>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-        <p class="mt-3 text-sm text-mute">
-          البنش: {opt.lineup.bench.map((id, i) => (
-            <span key={id} class="me-2 inline-block">
-              {i === 0 ? '🧤' : `${i}.`} <Name>{pm.get(id)?.name ?? ''}</Name>
-            </span>
-          ))}
+      <Card title={squadChip?.chip === 'freehit' ? 'التشكيلة لو مش هتعمل فري هيت' : 'التشكيلة'}>
+        {own && (
+          <div role="tablist" aria-label="التشكيلة" class="mb-2 grid grid-cols-2 gap-2">
+            {(['mine', 'plan'] as const).map((k) => {
+              const on = (k === 'mine') === showOwn;
+              return (
+                <button
+                  key={k}
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setLineView(k)}
+                  class={`min-h-11 rounded-xl border text-[15px] font-semibold ${on ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-card2'}`}
+                >
+                  {k === 'mine' ? 'تشكيلتي' : 'المقترح'}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <p class="mb-2 text-center text-sm">
+          {showOwn ? (
+            <>
+              تشكيلتك: <span class="font-bold">{x1(ownPts)}</span> نقطة متوقعة <span class="text-mute">· المقترح: {planPts}</span>
+            </>
+          ) : (
+            <>
+              المقترح: <span class="font-bold">{planPts}</span> نقطة متوقعة
+            </>
+          )}
         </p>
+        <Pitch
+          rows={shown.layout.rows.map((row) => row.map((id) => spot(id, shown.lu)))}
+          bench={shown.layout.bench.map((id, i) => spot(id, shown.lu, i === 0 ? '🧤' : String(i)))}
+          benchTitle="البنش بالترتيب"
+        />
+        <p class="mt-2 text-xs text-mute">
+          الخطة {shown.layout.formation} · الرقم تحت الاسم = متوقعه في الجولة {gw} · C = الكابتن · V = النايب
+          {showOwn && sold.size > 0 && (
+            <>
+              {' '}· <span class="text-bad">↓</span> = الخطة بتبيعه
+            </>
+          )}
+          {!showOwn && bought.size > 0 && (
+            <>
+              {' '}· <span class="text-brand">↑</span> = هتشتريه
+            </>
+          )}
+        </p>
+        {showOwn && me && (
+          <p class="mt-1 text-xs text-mute">
+            دي تشكيلتك زي ما كانت في ديدلاين الجولة {me.event}
+            {st.recorded ? '، ومعاها تبديلاتك المسجلة في أماكن اللي خرجوا' : ''}. لو غيّرت الكابتن أو البنش في الرسمي بعدها، FPL مش هيورّيهولنا غير بعد ديدلاين الجولة {gw}.
+          </p>
+        )}
       </Card>
 
       {r.season ? <SeasonChips plan={r.season} values={r.seasonValues ?? {}} gw={gw!} name={(id) => pm.get(id)?.name ?? String(id)} used={st.team?.team?.chipsUsed ?? []} /> : <Chips chips={opt.chips} gw={gw!} />}
@@ -527,9 +589,7 @@ function Chips(p: { chips: ChipAdvice[]; gw: number }) {
   );
 }
 
-const POS_ROWS: [string, PlanPlayer['pos']][] = [['حارس', 'GKP'], ['دفاع', 'DEF'], ['وسط', 'MID'], ['هجوم', 'FWD']];
-
-/** فريق الفري هيت (أو الوايلد كارد) مترتب زي الملعب، والدكة بالترتيب، ومقارنته بالتبديلات العادية بالأرقام */
+/** فريق الفري هيت (أو الوايلد كارد) على الملعب (D58)، والدكة بالترتيب، ومقارنته بالتبديلات العادية بالأرقام */
 function SquadChipCard(p: {
   chip: ChipPlanItem;
   lineup: { xi: number[]; bench: number[]; captain: number; vice: number; points: number };
@@ -553,33 +613,15 @@ function SquadChipCard(p: {
   return (
     <>
       <Card title={`فريق ${name} (الجولة ${p.gw})`}>
-        <div class="space-y-2">
-          {POS_ROWS.map(([label, pos]) => {
-            const ids = lineup.xi.filter((id) => pm.get(id)?.pos === pos);
-            return (
-              <div key={pos}>
-                <p class="mb-1 text-center text-xs text-mute">{label}</p>
-                <div class="flex flex-wrap justify-center gap-1.5">
-                  {ids.map((id) => {
-                    const pl = pm.get(id);
-                    return (
-                      <span key={id} class="relative min-w-[5.5rem] rounded-xl bg-card2 px-2.5 py-1.5 text-center text-sm">
-                        {(id === lineup.captain || id === lineup.vice) && (
-                          <span class={`absolute -top-2 -end-1.5 grid h-5 w-5 place-items-center rounded-full text-[12px] font-bold ${id === lineup.captain ? 'bg-brand text-bg' : 'bg-line'}`}>{id === lineup.captain ? 'C' : 'V'}</span>
-                        )}
-                        <Name>{pl?.name ?? ''}</Name>
-                        <span class="block text-xs text-mute">
-                          {teams[pl?.team ?? 0] ?? ''} · {money(pl?.price ?? 0)}
-                        </span>
-                        <span class="block text-xs text-brand">{x1(xp(id))} نقطة</span>
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <Pitch
+          rows={pitchRows(chip.squad!, lineup.xi, lineup.bench, (id) => pm.get(id)?.pos ?? 'MID').rows.map((row) =>
+            row.map((id) => {
+              const pl = pm.get(id);
+              const c = teams[pl?.team ?? 0] ?? '';
+              return <Spot key={id} name={pl?.name ?? ''} club={c} sub={`${c} ${x1(xp(id))}`} sub2={`£${money(pl?.price ?? 0)}`} captain={id === lineup.captain} vice={id === lineup.vice} />;
+            }),
+          )}
+        />
         <div class="mt-3 rounded-xl border border-line p-2.5">
           <p class="mb-1 text-sm font-semibold">الدكة (بالترتيب ده بالظبط)</p>
           <ol class="space-y-1 text-sm">

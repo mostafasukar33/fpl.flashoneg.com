@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { applyRecorded, DEFAULT_SETTINGS, expandStats, recordedValid, type Move, type PlanSettings, type PlayerRow, type PlayerStats, type RecordedTransfers, type TeamSummary } from '@fpl/core';
 import { api, cachedGet, getToken } from './api';
-import type { RateSquadsResult, AccuracyResult, AnalysisResult, BrainRequest, ManualResult, ModelInputsView, PlanResult, RatingResult, RatingTeam } from './brainTypes';
+import type { RateSquadsResult, SandboxResult, SwapOptionsResult, AccuracyResult, AnalysisResult, BrainRequest, ManualResult, ModelInputsView, PlanResult, RatingResult, RatingTeam } from './brainTypes';
 import type { SettingsView, TeamView } from './types';
 
 let worker: Worker | null = null;
@@ -148,6 +148,11 @@ export function usePlan(force = 0): PlanState {
 export const manual = (moves: Move[][]) => ask<ManualResult>({ type: 'manual', moves });
 /** تقييم سريع لتشكيلات (المخطط). لازم التقييم يكون اتحسب الأول (useRating) */
 export const rateSquads = (squads: number[][], from: number, hits = 0) => ask<RateSquadsResult>({ type: 'rateSquads', squads, from, hits });
+/** التجربة على الملعب ("تقييمي"): تقييم تشكيلة وأحسن 11 فيها. لازم التقييم يكون اتحسب الأول (useRating لفريقك) */
+export const sandbox = (squad: number[], hits: number) => ask<SandboxResult>({ type: 'sandbox', squad, hits });
+/** بدايل لاعب في التجربة: اقتراح الأبلكيشن الأول، وبعده الأحسن في فلوسك، والأقوى اللي فلوسك مش هتكفيهم */
+export const swapOpts = (squad: number[], out: number, budget: number, pin: number | null, query = '') =>
+  ask<SwapOptionsResult>({ type: 'swapOptions', squad, out, budget, pin, query });
 export const accuracy = () => ask<AccuracyResult>({ type: 'accuracy', token: getToken() ?? '' });
 
 /** يبعت الخطة اللي اختارتها للسيرفر عشان تذكير الديدلاين يمشي عليها */

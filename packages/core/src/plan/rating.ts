@@ -463,3 +463,115 @@ export function scoreSquad(
     lines,
   };
 }
+
+// ───────────── التجربة على الملعب ("تقييمي"، D57) ─────────────
+
+/** بديل للاعب في التجربة: تقييم فريقك لو دخل مكانه، والفلوس */
+export interface SwapOption {
+  id: number;
+  /** تقييم فريقك لو دخل مكانه (من 100، من غير الخصم) */
+  score: number;
+  /** الفلوس الناقصة عشان تجيبه (0 = فلوسك تكفي) */
+  short: number;
+  /** عندك 3 من ناديه (FPL مبيسمحش بأكتر) */
+  club: boolean;
+  /** نقطه المتوقعة على الأفق (من غير أوزان، للعرض) */
+  raw: number;
+  /** ده اللي الأبلكيشن كان مقترحه للاعب ده */
+  pin: boolean;
+}
+
+export interface SwapOptionsInput {
+  players: Map<number, PlanPlayer>;
+  /** تشكيلتك في التجربة دلوقتي (15) */
+  squad: number[];
+  /** اللاعب اللي هيخرج */
+  out: number;
+  /** الفلوس المتاحة للداخل: فلوس بيع الخارج + البنك */
+  budget: number;
+  /** أحسن 15 بنفس فلوسك (من التقييم) */
+  best: number[];
+  weights: number[];
+  /** اقتراح الأبلكيشن (أحسن بديل في نقط الضعف أو "علّي تقييمك"): بيطلع الأول */
+  pin?: number | null;
+  /** بحث بالاسم: بيرجّع كل اللي اسمهم فيه الكلمة (حتى اللي فلوسك مش هتكفيهم أو ناديهم مليان) */
+  query?: string;
+  /** عدد البدايل في فلوسك (افتراضي 20) */
+  fits?: number;
+  /** عدد الأقوى اللي فلوسك مش هتكفيهم (افتراضي 6) */
+  over?: number;
+}
+
+const normName = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/**
+ * البدايل لما تشيل لاعب في التجربة: اقتراح الأبلكيشن الأول، وبعده أحسن اللي في فلوسك (مترتبين بتقييم فريقك لو دخلوا)،
+ * وبعدهم الأقوى اللي فلوسك مش هتكفيهم (بس اللي هيعلّوا تقييمك عن دلوقتي)، وكل واحد بالفلوس الناقصة.
+ * مبتغيرش أي حاجة: بتقرا التوقعات وبس.
+ */
+export function swapOptions(i: SwapOptionsInput): SwapOption[] {
+  const out = i.players.get(i.out);
+  if (!out) return [];
+  const xpOf = (id: number, g: number) => i.players.get(id)?.xp[g] ?? 0;
+  const posOf = (id: number) => i.players.get(id)?.pos ?? 'MID';
+  const inSquad = new Set(i.squad);
+  const clubs = new Map<number, number>();
+  for (const id of i.squad) if (id !== i.out) clubs.set(i.players.get(id)?.team ?? -1, (clubs.get(i.players.get(id)?.team ?? -1) ?? 0) + 1);
+  const hz = (p: PlanPlayer) => p.xp.reduce((a, x, g) => a + (i.weights[g] ?? 0) * x, 0);
+  const make = (p: PlanPlayer, pin = false): SwapOption => ({
+    id: p.id,
+    score: scoreSquad(i.squad.map((x) => (x === i.out ? p.id : x)), i.best, i.weights, xpOf, posOf).score,
+    short: Math.max(0, p.price - i.budget),
+    club: (clubs.get(p.team) ?? 0) >= 3,
+    raw: p.xp.reduce((a, b) => a + b, 0),
+    pin,
+  });
+  const byScore = (a: SwapOption, b: SwapOption) => b.score - a.score || b.raw - a.raw;
+  const pool = [...i.players.values()].filter((p) => p.pos === out.pos && !inSquad.has(p.id));
+  const q = normName((i.query ?? '').trim());
+  if (q) {
+    return pool
+      .filter((p) => normName(p.name).includes(q))
+      .sort((a, b) => hz(b) - hz(a))
+      .slice(0, 30)
+      .map((p) => make(p, p.id === i.pin))
+      .sort(byScore);
+  }
+  const pinP = i.pin != null ? i.players.get(i.pin) : undefined;
+  const pinned = pinP && pinP.pos === out.pos && !inSquad.has(pinP.id) ? make(pinP, true) : null;
+  const ok = pool.filter((p) => (clubs.get(p.team) ?? 0) < 3 && p.id !== pinned?.id);
+  const top = (list: PlanPlayer[], n: number) => list.sort((a, b) => hz(b) - hz(a)).slice(0, n * 2).map((p) => make(p)).sort(byScore).slice(0, n);
+  const fits = top(ok.filter((p) => p.price <= i.budget), i.fits ?? 20);
+  const now = scoreSquad(i.squad, i.best, i.weights, xpOf, posOf).score;
+  const over = top(ok.filter((p) => p.price > i.budget), i.over ?? 6).filter((o) => o.score > now + 0.05);
+  return [...(pinned ? [pinned] : []), ...fits, ...over];
+}
+
+/**
+ * ترتيب الملعب: الأساسيين صفوف (حارس، دفاع، وسط، هجوم) بنفس ترتيبهم في التشكيلة
+ * (عشان البديل ياخد مكان اللي خرج بالظبط)، والبنش بالترتيب، والخطة (4-4-2 مثلًا).
+ */
+export function pitchRows(squad: number[], xi: number[], bench: number[], posOf: (id: number) => Position): { rows: number[][]; bench: number[]; formation: string } {
+  const inXi = new Set(xi);
+  const rows = POS.map((pos) => squad.filter((id) => inXi.has(id) && posOf(id) === pos));
+  return { rows, bench: bench.filter((id) => squad.includes(id)), formation: `${rows[1]!.length}-${rows[2]!.length}-${rows[3]!.length}` };
+}
+
+/**
+ * تشكيلتك زي ما انت حاططها (D59): الأساسيين والبنش بالترتيب والكابتن والنايب، من مكان كل لاعب في آخر ديدلاين (1–11 أساسي، 12–15 بنش).
+ * swap: لاعب خرج ← لاعب دخل. اللي بيدخل بياخد مكان اللي خرج بالظبط (ولو كان كابتن ياخد الشارة)، زي الأبلكيشن الرسمي.
+ * null لو الأماكن مش كاملة (11 + 4).
+ */
+export function ownLineup(
+  squad: { id: number; position: number; isCaptain: boolean; isVice: boolean }[],
+  swap: Map<number, number> = new Map(),
+): { xi: number[]; bench: number[]; captain: number; vice: number } | null {
+  const sorted = [...squad].sort((a, b) => a.position - b.position);
+  const now = (s: { id: number }) => swap.get(s.id) ?? s.id;
+  const xi = sorted.filter((s) => s.position >= 1 && s.position <= 11).map(now);
+  const bench = sorted.filter((s) => s.position >= 12 && s.position <= 15).map(now);
+  if (xi.length !== 11 || bench.length !== 4) return null;
+  const cap = sorted.find((s) => s.isCaptain && s.position <= 11);
+  const vice = sorted.find((s) => s.isVice && s.position <= 11);
+  return { xi, bench, captain: cap ? now(cap) : xi[0]!, vice: vice ? now(vice) : xi[1]! };
+}
