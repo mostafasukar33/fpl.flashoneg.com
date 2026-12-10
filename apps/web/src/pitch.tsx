@@ -35,9 +35,10 @@ export function Shirt(p: { club: string; ring?: Ring }) {
 /**
  * لاعب على الملعب. sub: السطر اللي تحت الاسم (النادي والنقط مثلًا)، وsub2: سطر تالت اختياري (السعر).
  * onTap: لو موجود اللاعب زرار (التجربة)، ولو مش موجود عرض بس (الخطة).
+ * العلامات: weak (! أصفر) نقطة ضعف، moved (↑ أخضر) داخل، gone (↓ أحمر) الخطة بتبيعه.
  */
 export function Spot(p: {
-  name: string; club: string; sub: string; sub2?: string; captain?: boolean; vice?: boolean; weak?: boolean; moved?: boolean; sel?: boolean;
+  name: string; club: string; sub: string; sub2?: string; captain?: boolean; vice?: boolean; weak?: boolean; moved?: boolean; gone?: boolean; sel?: boolean;
   label?: string; onTap?: () => void;
 }) {
   const body = (
@@ -50,6 +51,7 @@ export function Spot(p: {
       )}
       {p.weak && !p.sel && <span class="absolute top-0 end-[calc(50%+10px)] grid h-5 w-5 place-items-center rounded-full bg-warn text-[12px] font-bold text-black">!</span>}
       {p.moved && !p.sel && <span class="absolute top-0 end-[calc(50%+10px)] grid h-5 w-5 place-items-center rounded-full bg-brand text-[12px] font-bold text-black">↑</span>}
+      {p.gone && !p.sel && <span class="absolute top-0 end-[calc(50%+10px)] grid h-5 w-5 place-items-center rounded-full bg-bad text-[12px] font-bold text-white">↓</span>}
       <span
         dir="ltr"
         class={`mt-0.5 block w-full truncate rounded-t bg-black/75 px-0.5 text-center leading-[18px] text-white ${p.name.length > 11 ? 'text-[10px] tracking-tight' : p.name.length > 9 ? 'text-[11px] tracking-tight' : 'text-[12px]'}`}

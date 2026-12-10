@@ -556,3 +556,22 @@ export function pitchRows(squad: number[], xi: number[], bench: number[], posOf:
   const rows = POS.map((pos) => squad.filter((id) => inXi.has(id) && posOf(id) === pos));
   return { rows, bench: bench.filter((id) => squad.includes(id)), formation: `${rows[1]!.length}-${rows[2]!.length}-${rows[3]!.length}` };
 }
+
+/**
+ * تشكيلتك زي ما انت حاططها (D59): الأساسيين والبنش بالترتيب والكابتن والنايب، من مكان كل لاعب في آخر ديدلاين (1–11 أساسي، 12–15 بنش).
+ * swap: لاعب خرج ← لاعب دخل. اللي بيدخل بياخد مكان اللي خرج بالظبط (ولو كان كابتن ياخد الشارة)، زي الأبلكيشن الرسمي.
+ * null لو الأماكن مش كاملة (11 + 4).
+ */
+export function ownLineup(
+  squad: { id: number; position: number; isCaptain: boolean; isVice: boolean }[],
+  swap: Map<number, number> = new Map(),
+): { xi: number[]; bench: number[]; captain: number; vice: number } | null {
+  const sorted = [...squad].sort((a, b) => a.position - b.position);
+  const now = (s: { id: number }) => swap.get(s.id) ?? s.id;
+  const xi = sorted.filter((s) => s.position >= 1 && s.position <= 11).map(now);
+  const bench = sorted.filter((s) => s.position >= 12 && s.position <= 15).map(now);
+  if (xi.length !== 11 || bench.length !== 4) return null;
+  const cap = sorted.find((s) => s.isCaptain && s.position <= 11);
+  const vice = sorted.find((s) => s.isVice && s.position <= 11);
+  return { xi, bench, captain: cap ? now(cap) : xi[0]!, vice: vice ? now(vice) : xi[1]! };
+}

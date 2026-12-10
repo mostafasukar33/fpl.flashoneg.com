@@ -3,7 +3,7 @@
  * دي تجربة بس: متحفوظة على الموبايل لوحدها، ومبتغيرش الخطة ولا المخطط ولا اقتراحات التقييم ولا كارت الرئيسية.
  */
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { money, pitchRows, ratingBand, WEAK_LABEL, type PlanPlayer, type SwapOption, type TeamSummary } from '@fpl/core';
+import { money, ownLineup, pitchRows, ratingBand, WEAK_LABEL, type PlanPlayer, type SwapOption, type TeamSummary } from '@fpl/core';
 import { rateSquads, sandbox, swapOpts } from './brain';
 import type { RatingResult, SandboxResult } from './brainTypes';
 import { Pitch, Spot } from './pitch';
@@ -153,7 +153,9 @@ export function TryPitch(p: { res: RatingResult; team: TeamSummary; teams: Recor
       </Card>
     );
 
-  const lu = view.lineup;
+  // أماكنك الحقيقية (D59): الأساسيين والبنش والكابتن زي آخر ديدلاين، واللي بيدخل في التجربة ياخد مكان اللي خرج.
+  // لو الأماكن مش كاملة لأي سبب: أحسن 11 من الموديل
+  const lu = ownLineup(team.squad, moveOf) ?? view.lineup;
   const posOf = (id: number) => pm.get(id)?.pos ?? 'MID';
   const layout = pitchRows(squad, lu.xi, lu.bench, posOf);
   const movedIn = new Set(moves.map((m) => m.in));
@@ -168,6 +170,7 @@ export function TryPitch(p: { res: RatingResult; team: TeamSummary; teams: Recor
         club={club(id)}
         sub={`${club(id)} ${x1(pl.xp[0] ?? 0)}`}
         captain={lu.captain === id}
+        vice={lu.vice === id}
         weak={weak.has(id)}
         moved={movedIn.has(id)}
         sel={sel === id}
@@ -237,7 +240,8 @@ export function TryPitch(p: { res: RatingResult; team: TeamSummary; teams: Recor
 
         <Pitch rows={layout.rows.map((row) => row.map(spot))} bench={layout.bench.map(spot)} />
         <p class="mt-2 text-xs text-mute">
-          الخطة {layout.formation} · الرقم تحت الاسم = متوقعه في الجولة {res.gws[0]} · C = الكابتن · <span class="text-warn">!</span> = نقطة ضعف · <span class="text-brand">↑</span> = دخل في التجربة
+          الخطة {layout.formation} · الرقم تحت الاسم = متوقعه في الجولة {res.gws[0]} · C = الكابتن · V = النايب · <span class="text-warn">!</span> = نقطة ضعف · <span class="text-brand">↑</span> = دخل في التجربة
+          {lu !== view.lineup && <> · الأساسيين والبنش والكابتن زي ما كانوا في ديدلاين الجولة {team.event}، واللي بيدخل بياخد مكان اللي خرج</>}
         </p>
 
         {moves.length > 0 && (

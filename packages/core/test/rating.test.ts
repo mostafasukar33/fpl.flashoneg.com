@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import highsLoader from 'highs';
 import {
-  bestLineup, bestSquad, fixtureEase, pitchRows, planNext, rateTeam, ratingBand, ratingUpgrades, rng, scoreSquad, squadPoints, swapOptions, typicalSquad, HORIZON_WEIGHTS,
+  bestLineup, bestSquad, fixtureEase, ownLineup, pitchRows, planNext, rateTeam, ratingBand, ratingUpgrades, rng, scoreSquad, squadPoints, swapOptions, typicalSquad, HORIZON_WEIGHTS,
   type FdrRow, type LpSolver, type PlanPlayer, type Position,
 } from '../src/index';
 
@@ -276,5 +276,23 @@ describe('تقييم الفريق (أ)', { timeout: 60000 }, async () => {
     expect(p.formation).toBe(`${p.rows[1]!.length}-${p.rows[2]!.length}-${p.rows[3]!.length}`);
     // نفس ترتيب التشكيلة جوه كل صف
     for (const row of p.rows) for (let j = 1; j < row.length; j++) expect(squad.indexOf(row[j - 1]!)).toBeLessThan(squad.indexOf(row[j]!));
+  });
+
+  it('ownLineup: تشكيلتك بأماكنها، واللي بيدخل ياخد مكان اللي خرج والشارة (D59)', () => {
+    // الأماكن متلخبطة في الترتيب عشان نتأكد إنه بيرتب بالمكان مش بترتيب القايمة
+    const squad = Array.from({ length: 15 }, (_, k) => ({ id: 100 + k, position: 15 - k, isCaptain: k === 5, isVice: k === 7 }));
+    const lu = ownLineup(squad)!;
+    expect(lu.xi).toEqual([114, 113, 112, 111, 110, 109, 108, 107, 106, 105, 104]);
+    expect(lu.bench).toEqual([103, 102, 101, 100]);
+    expect(lu.captain).toBe(105);
+    expect(lu.vice).toBe(107);
+    // تبديلة للكابتن وواحدة للبنش: الجديد في نفس المكان، والكابتن الجديد ياخد الشارة
+    const sw = ownLineup(squad, new Map([[105, 900], [101, 901]]))!;
+    expect(sw.xi[9]).toBe(900);
+    expect(sw.captain).toBe(900);
+    expect(sw.bench).toEqual([103, 102, 901, 100]);
+    expect(sw.vice).toBe(107);
+    // أماكن ناقصة: null
+    expect(ownLineup(squad.slice(0, 14))).toBeNull();
   });
 });
