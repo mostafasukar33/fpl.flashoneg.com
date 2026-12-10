@@ -278,7 +278,7 @@ describe('تقييم الفريق (أ)', { timeout: 60000 }, async () => {
     for (const row of p.rows) for (let j = 1; j < row.length; j++) expect(squad.indexOf(row[j - 1]!)).toBeLessThan(squad.indexOf(row[j]!));
   });
 
-  it('ownLineup: تشكيلتك بأماكنها، واللي بيدخل ياخد مكان اللي خرج والشارة (D59)', () => {
+  it('ownLineup: تشكيلتك بأماكنها، واللي بيدخل ياخد مكان اللي خرج والشارة (D60)', () => {
     // الأماكن متلخبطة في الترتيب عشان نتأكد إنه بيرتب بالمكان مش بترتيب القايمة
     const squad = Array.from({ length: 15 }, (_, k) => ({ id: 100 + k, position: 15 - k, isCaptain: k === 5, isVice: k === 7 }));
     const lu = ownLineup(squad)!;

@@ -6,7 +6,7 @@ import type { OptionView } from '../brainTypes';
 import { navigate } from '../router';
 import { Pitch, Spot } from '../pitch';
 import { RecordButton, RecordedBanner } from '../recorded';
-import { Btn, cairo, Card, ErrorBox, Name, Note, Range, Skeleton, Updated } from '../ui';
+import { Badge, Btn, cairo, CapBadge, Card, Check, ErrorBox, HeaderBtn, Help, Icon, IconTile, LinkBtn, Money, Name, Note, Page, PageHeader, PageSkeleton, Pill, Range, Row, ScrollRow, Segmented, Signed, Skeleton, Stat, Stats, SubHead, TeamTag, Updated } from '../ui';
 
 const KIND_AR = { safe: 'آمن', bold: 'جريء', roll: 'خزّن' } as const;
 const x1 = (n: number) => n.toFixed(1);
@@ -24,12 +24,14 @@ function useChecklist(gw: number | undefined) {
   return { done, toggle };
 }
 
-function PlayerLine(p: { pl: PlanPlayer | undefined; teams: Record<string, string>; right?: string }) {
+function PlayerLine(p: { pl: PlanPlayer | undefined; teams: Record<string, string>; strike?: boolean }) {
   if (!p.pl) return <span>-</span>;
   return (
-    <span class="min-w-0">
-      <Name>{p.pl.name}</Name> <span class="text-xs text-mute">{p.teams[p.pl.team] ?? ''}</span>
-      {p.right && <span class="ms-1 text-xs text-mute">{p.right}</span>}
+    <span class="flex min-w-0 items-center gap-1.5">
+      <span class={`truncate font-semibold ${p.strike ? 'text-mute' : ''}`}>
+        <Name>{p.pl.name}</Name>
+      </span>
+      <TeamTag>{p.teams[p.pl.team] ?? ''}</TeamTag>
     </span>
   );
 }
@@ -45,7 +47,7 @@ export function Plan() {
   const gw = r?.gws[0];
   const { done, toggle } = useChecklist(gw);
   const [sent, setSent] = useState('');
-  // كارت التشكيلة: تشكيلتك الحقيقية ولا المقترح (D59). بيفتح على تشكيلتك
+  // كارت التشكيلة: تشكيلتك الحقيقية ولا المقترح (D60). بيفتح على تشكيلتك
   const [lineView, setLineView] = useState<'mine' | 'plan'>('mine');
 
   // الخطة المختارة تتبعت للسيرفر عشان التذكير يمشي عليها
@@ -56,24 +58,26 @@ export function Plan() {
     sendPlan(opt.summary).then((ok) => {
       if (ok) {
         sessionStorage.setItem('fpl.sentPlan', k);
-        setSent('اتبعتت للتذكير ✓');
+        setSent('اتبعتت للتذكير');
       }
     });
   }, [opt?.kind, r]);
 
   if (st.error === 'pending')
     return (
-      <main class="pt-safe space-y-3 px-4">
-        <h1 class="mt-2 text-lg font-bold">خطة الجولة</h1>
+      <Page>
+        <PageHeader title="خطة الجولة" />
         <Note>الموديل بيتجهز لأول مرة (بيقرا كل جولات الموسم). جرّب كمان كام دقيقة.</Note>
-      </main>
+      </Page>
     );
   if (!r || !opt)
-    return (
-      <main class="pt-safe space-y-3 px-4">
-        <h1 class="mt-2 text-lg font-bold">خطة الجولة</h1>
-        {st.error ? <ErrorBox>مش قادر أحسب الخطة: {st.error}</ErrorBox> : <><Note>بحسب الخطة على موبايلك…</Note><Skeleton h="h-40" /><Skeleton h="h-56" /></>}
-      </main>
+    return st.error ? (
+      <Page>
+        <PageHeader title="خطة الجولة" />
+        <ErrorBox onRetry={() => setForce((f) => f + 1)}>مش قادر أحسب الخطة: {st.error}</ErrorBox>
+      </Page>
+    ) : (
+      <PageSkeleton title="خطة الجولة" note="بحسب الخطة على موبايلك… ثواني" />
     );
 
   const next = st.team?.next;
@@ -100,10 +104,10 @@ export function Plan() {
     { k: `b:${opt.lineup.bench.join(',')}`, text: `البنش بالترتيب: ${opt.lineup.bench.map((id) => pm.get(id)?.name).join('، ')}` },
     ...(chipNow ? [{ k: `chip:${chipNow.chip}`, text: `فعّل ${CHIP_AR[chipNow.chip]}` }] : []),
   ];
-  // التشكيلة على الملعب (للعرض بس، D58): المقترح بترتيب الفريق بعد التبديلات
+  // التشكيلة على الملعب (للعرض بس، D59): المقترح بترتيب الفريق بعد التبديلات
   const posOf = (id: number) => pm.get(id)?.pos ?? 'MID';
   const layout = pitchRows([...new Set([...opt.squadAfter, ...opt.lineup.xi, ...opt.lineup.bench])], opt.lineup.xi, opt.lineup.bench, posOf);
-  // تشكيلتي (D59): الـ 15 بتوعك بأماكنهم من آخر ديدلاين، والتبديلات المسجلة في نفس مكان اللي خرج
+  // تشكيلتي (D60): الـ 15 بتوعك بأماكنهم من آخر ديدلاين، والتبديلات المسجلة في نفس مكان اللي خرج
   const me = st.team?.team;
   const own = me ? ownLineup(me.squad) : null;
   const showOwn = lineView === 'mine' && !!own;
@@ -137,41 +141,36 @@ export function Plan() {
       )}
     </>
   );
+  const sumXp = (p?: PlanPlayer) => (p ? p.xp.reduce((a, b) => a + b, 0) : 0);
 
   return (
-    <main class="pt-safe space-y-3 px-4">
-      <header class="mt-2 flex items-center justify-between">
-        <div>
-          <h1 class="text-lg font-bold">خطة الجولة {gw}</h1>
-          {next && <p class="text-xs text-mute">الديدلاين {cairo(next.deadline_time)}</p>}
-        </div>
-        <button class="min-h-11 rounded-xl border border-line bg-card2 px-3 text-sm" onClick={() => navigate('/planner')}>
-          المخطط ✏️
-        </button>
-      </header>
+    <Page>
+      <PageHeader
+        title={`خطة الجولة ${gw}`}
+        sub={next ? `الديدلاين ${cairo(next.deadline_time)}` : undefined}
+        actions={
+          <HeaderBtn icon="sliders" onClick={() => navigate('/planner')}>
+            المخطط
+          </HeaderBtn>
+        }
+      />
 
       <RecordedBanner recorded={st.recorded} onChange={() => setForce((f) => f + 1)} />
 
-      <div role="tablist" class="grid grid-cols-3 gap-2">
-        {r.options.map((o) => {
-          const on = o.kind === opt.kind;
-          return (
-            <button
-              key={o.kind}
-              role="tab"
-              aria-selected={on}
-              onClick={() => setKind(o.kind)}
-              class={`min-h-14 rounded-2xl border px-2 text-center ${on ? 'border-brand bg-brand/15' : 'border-line bg-card'}`}
-            >
-              <span class={`block text-[17px] font-semibold ${on ? 'text-brand' : ''}`}>
-                {KIND_AR[o.kind]}
-                {o.kind === r.recommended && ' ⭐'}
-              </span>
-              <span class="block text-xs text-mute">{o.kind === 'roll' ? `${o.ftAfter} تبديلات الجاية` : `${o.gain >= 0 ? '+' : ''}${x1(o.gain)} نقطة`}</span>
-            </button>
-          );
-        })}
-      </div>
+      <Segmented
+        value={opt.kind}
+        onChange={(k) => setKind(k)}
+        options={r.options.map((o) => ({
+          value: o.kind,
+          label: (
+            <span class="inline-flex items-center gap-1">
+              {KIND_AR[o.kind]}
+              {o.kind === r.recommended && <Icon name="star" class="h-3.5 w-3.5 text-warn" fill stroke={0} />}
+            </span>
+          ),
+          sub: o.kind === 'roll' ? `${o.ftAfter} تبديلات الجاية` : <bdi class="ltr">{`${o.gain >= 0 ? '+' : '−'}${x1(Math.abs(o.gain))}`}</bdi>,
+        }))}
+      />
 
       {squadChip && chipLineup && (
         <SquadChipCard
@@ -185,89 +184,105 @@ export function Plan() {
         />
       )}
 
-      <Card title={opt.moves.length ? `التبديلات (${opt.moves.length}${opt.hits ? ` · -${opt.hits * 4}` : ' مجانًا'})` : 'التبديلات'}>
+      <Card
+        title="التبديلات"
+        sub={opt.moves.length ? `${opt.moves.length === 1 ? 'تبديلة واحدة' : `${opt.moves.length} تبديلات`}${opt.hits ? ` · خصم -${opt.hits * 4}` : ' · مجانًا'}` : undefined}
+      >
         {opt.moves.length ? (
-          <ul class="divide-y divide-line">
+          <ul class="-mt-1 divide-y divide-line">
             {opt.moves.map((m) => {
               const o = pm.get(m.out);
               const i = pm.get(m.in);
-              const sum = (p?: PlanPlayer) => (p ? p.xp.reduce((a, b) => a + b, 0) : 0);
               return (
-                <li key={`${m.out}-${m.in}`} class="flex items-center justify-between gap-2 py-2.5">
-                  <div class="min-w-0 text-[17px]">
-                    <div class="text-bad">
-                      ⬆️ <PlayerLine pl={o} teams={teams} right={money(st.team?.team.squad.find((s) => s.id === m.out)?.sell ?? o?.price ?? 0)} />
+                <li key={`${m.out}-${m.in}`} class="flex items-center gap-3 py-3">
+                  <div class="min-w-0 flex-1 space-y-1.5">
+                    <div class="flex items-center gap-2">
+                      <span class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-bad/12 text-bad">
+                        <Icon name="up" class="h-3.5 w-3.5" stroke={2.6} />
+                      </span>
+                      <PlayerLine pl={o} teams={teams} strike />
+                      <Money v={st.team?.team.squad.find((s) => s.id === m.out)?.sell ?? o?.price ?? 0} class="ms-auto shrink-0 text-xs text-mute" />
                     </div>
-                    <div class="text-brand">
-                      ⬇️ <PlayerLine pl={i} teams={teams} right={money(i?.price ?? 0)} />
+                    <div class="flex items-center gap-2">
+                      <span class="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand/12 text-brand">
+                        <Icon name="dn" class="h-3.5 w-3.5" stroke={2.6} />
+                      </span>
+                      <PlayerLine pl={i} teams={teams} />
+                      <Money v={i?.price ?? 0} class="ms-auto shrink-0 text-xs text-mute" />
                     </div>
                     {r.ranges?.[m.in] && (
-                      <div class="ps-6">
+                      <div class="ps-8">
                         <Range r={r.ranges[m.in]} label={rangeLabel} />
                       </div>
                     )}
                   </div>
-                  <span class="shrink-0 rounded-lg bg-brand/10 px-2 py-1 text-sm text-brand">+{x1(sum(i) - sum(o))}</span>
+                  <div class="w-14 shrink-0 rounded-xl bg-brand/10 py-1.5 text-center">
+                    <div class="font-bold text-brand">
+                      <Signed v={sumXp(i) - sumXp(o)} />
+                    </div>
+                    <div class="text-[11px] text-mute">نقطة</div>
+                  </div>
                 </li>
               );
             })}
           </ul>
         ) : (
-          <p class="text-sm text-mute">💾 خزّن التبديلة: مفيش تبديل يستاهل أكتر من قيمة التبديلة المجانية الجاية.</p>
+          <Row class="!px-0" icon={<IconTile icon="save" tone="info" />} title={<span class="font-semibold">خزّن التبديلة</span>} sub="مفيش تبديل يستاهل أكتر من قيمة التبديلة المجانية الجاية" />
         )}
+        <Stats class="mt-2">
+          <Stat label="الجولة الجاية" value={`${opt.ftAfter} ${opt.ftAfter === 1 ? 'تبديلة' : 'تبديلات'}`} sub="مجانية" />
+          <Stat label="البنك بعدها" value={<Money v={opt.bank} />} />
+        </Stats>
         <RecordButton team={st.team?.team} moves={opt.moves} onDone={() => setForce((f) => f + 1)} />
-        <p class="mt-2 text-xs text-mute">
-          المكسب على 6 جولات (بوزن بيقل) · هيفضلك {opt.ftAfter} {opt.ftAfter === 1 ? 'تبديلة' : 'تبديلات'} الجولة الجاية · البنك بعدها {money(opt.bank)}
-        </p>
+        <Help>
+          <p>الرقم الأخضر جنب كل تبديلة = النقط اللي هتكسبها على 6 جولات (الجولات البعيدة وزنها أقل).</p>
+          <p>"من كذا لـ كذا" = في 80% من المرات نقط اللاعب بتقع في المدى ده. "مضمون" = مدى ضيق، و"مقامرة" = مدى واسع وسقفه عالي.</p>
+        </Help>
       </Card>
 
-      <Card title="الكابتن">
-        <ul class="divide-y divide-line">
+      <Card title="الكابتن" flush>
+        <ul class="divide-y divide-line border-t border-line">
           {opt.captains.map((c, i) => (
-            <li key={c.id} class="flex items-center justify-between gap-2 py-2">
-              <span class="flex min-w-0 items-center gap-2">
-                <span class={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${i === 0 ? 'bg-brand text-bg' : 'bg-card2'}`}>{i === 0 ? 'C' : i === 1 ? 'V' : i + 1}</span>
-                <span class="min-w-0">
-                  <PlayerLine pl={pm.get(c.id)} teams={teams} />
-                  <span class="block">
-                    <Range r={c.range} label={rangeLabel} />
-                  </span>
-                </span>
-              </span>
-              <span class="flex shrink-0 items-center gap-2 text-sm">
-                <span>{x1(c.xp)}</span>
-                <span class="text-xs text-mute" title="احتمال 10 نقط أو أكتر">🎯 {pct(c.pHaul)}</span>
-                <span class={`rounded-full px-2 py-0.5 text-xs ${c.style === 'safe' ? 'bg-card2 text-mute' : 'bg-warn/15 text-warn'}`}>{c.style === 'safe' ? 'آمن' : 'جريء'}</span>
-              </span>
+            <li key={c.id} class="flex items-center gap-3 px-4 py-2.5">
+              {i < 2 ? <CapBadge v={i === 0 ? 'C' : 'V'} class="!h-7 !min-w-7 !text-xs" /> : <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-card2 text-xs font-bold text-mute">{i + 1}</span>}
+              <div class="min-w-0 flex-1">
+                <PlayerLine pl={pm.get(c.id)} teams={teams} />
+                <Range r={c.range} label={rangeLabel} />
+              </div>
+              <div class="shrink-0 text-end">
+                <div class="text-lg font-bold leading-tight">{x1(c.xp)}</div>
+                <div class="flex items-center justify-end gap-1 text-xs text-mute" title="احتمال 10 نقط أو أكتر">
+                  {c.style !== 'safe' && <Badge tone="warn" class="!leading-5">جريء</Badge>}
+                  <Icon name="target" class="h-3.5 w-3.5" />
+                  {pct(c.pHaul)}
+                </div>
+              </div>
             </li>
           ))}
         </ul>
-        <p class="mt-2 text-xs text-mute">
-          🎯 = احتمال 10 نقط أو أكتر (قبل ما تتضاعف). "جريء" = ملكيته أقل من 20%. "من كذا لـ كذا" = في 80% من المرات نقطه بتقع في المدى ده
-          (اتأكدنا منها على المواسم اللي فاتت). "مضمون" = مدى ضيق، و"مقامرة" = مدى واسع وسقفه عالي.
-        </p>
+        <div class="px-4 pb-3">
+          <Help>
+            <p>الرقم الكبير = النقط المتوقعة (قبل ما تتضاعف).</p>
+            <p>علامة الهدف = احتمال 10 نقط أو أكتر.</p>
+            <p>"جريء" = ملكيته أقل من 20%.</p>
+            <p>"من كذا لـ كذا" = في 80% من المرات نقطه بتقع في المدى ده (اتأكدنا منها على المواسم اللي فاتت).</p>
+          </Help>
+        </div>
       </Card>
 
       <LeaguePlay opt={opt} pm={pm} gw={gw!} teamId={st.team?.team.teamId ?? 0} leagues={leaguesOf(st.team)} />
 
       <Card title={squadChip?.chip === 'freehit' ? 'التشكيلة لو مش هتعمل فري هيت' : 'التشكيلة'}>
         {own && (
-          <div role="tablist" aria-label="التشكيلة" class="mb-2 grid grid-cols-2 gap-2">
-            {(['mine', 'plan'] as const).map((k) => {
-              const on = (k === 'mine') === showOwn;
-              return (
-                <button
-                  key={k}
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => setLineView(k)}
-                  class={`min-h-11 rounded-xl border text-[15px] font-semibold ${on ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-card2'}`}
-                >
-                  {k === 'mine' ? 'تشكيلتي' : 'المقترح'}
-                </button>
-              );
-            })}
-          </div>
+          <Segmented
+            class="mb-2"
+            value={showOwn ? 'mine' : 'plan'}
+            onChange={(k) => setLineView(k)}
+            options={[
+              { value: 'mine' as const, label: 'تشكيلتي' },
+              { value: 'plan' as const, label: 'المقترح' },
+            ]}
+          />
         )}
         <p class="mb-2 text-center text-sm">
           {showOwn ? (
@@ -308,39 +323,39 @@ export function Plan() {
 
       {r.season ? <SeasonChips plan={r.season} values={r.seasonValues ?? {}} gw={gw!} name={(id) => pm.get(id)?.name ?? String(id)} used={st.team?.team?.chipsUsed ?? []} /> : <Chips chips={opt.chips} gw={gw!} />}
 
-      <Card title="اللي هتعمله في الرسمي">
-        <ul class="space-y-1">
+      <Card title="اللي هتعمله في الرسمي" sub={`${checklist.filter((c) => done[c.k]).length} من ${checklist.length}`}>
+        <div class="-mt-1">
           {checklist.map((c) => (
-            <li key={c.k}>
-              <label class="flex min-h-11 items-center gap-3">
-                <input type="checkbox" class="h-5 w-5 accent-[var(--color-brand)]" checked={!!done[c.k]} onChange={() => toggle(c.k)} />
-                <span class={done[c.k] ? 'text-mute line-through' : ''}>{c.text}</span>
-              </label>
-            </li>
+            <Check key={c.k} checked={!!done[c.k]} onChange={() => toggle(c.k)}>
+              {c.text}
+            </Check>
           ))}
-        </ul>
-        <div class="mt-3 grid grid-cols-2 gap-2">
-          <a class="grid min-h-11 place-items-center rounded-xl bg-gradient-to-l from-brand to-brand2 font-semibold text-bg" href="https://fantasy.premierleague.com/transfers" target="_blank" rel="noopener">
-            نفّذ في الرسمي ↗
-          </a>
-          <a class="grid min-h-11 place-items-center rounded-xl border border-line bg-card2" href="https://fantasy.premierleague.com/my-team" target="_blank" rel="noopener">
-            الكابتن والبنش ↗
-          </a>
         </div>
-        {sent && <p class="mt-2 text-center text-xs text-brand">{sent}</p>}
+        <div class="mt-3 grid grid-cols-2 gap-2">
+          <LinkBtn href="https://fantasy.premierleague.com/transfers">نفّذ في الرسمي</LinkBtn>
+          <LinkBtn kind="ghost" href="https://fantasy.premierleague.com/my-team">
+            الكابتن والبنش
+          </LinkBtn>
+        </div>
+        {sent && (
+          <p class="mt-2 flex items-center justify-center gap-1 text-xs text-brand">
+            <Icon name="check" class="h-3.5 w-3.5" stroke={2.6} />
+            {sent}
+          </p>
+        )}
       </Card>
 
-      <p class="text-center text-xs text-mute">
+      <Btn kind="ghost" icon="refresh" class="w-full" onClick={() => setForce((x) => x + 1)}>
+        احسبها تاني
+      </Btn>
+      <p class="text-center text-xs text-faint">
         اتحسبت على موبايلك في {r.ms}ms{r.solver?.kind === 'milp' ? ' بالحل الدقيق (MILP)' : ''} · الموديل متعلم لحد الجولة {r.upTo} ·{' '}
-        <button class="underline" onClick={() => navigate('/model')}>
+        <button class="font-semibold text-mute underline underline-offset-2" onClick={() => navigate('/model')}>
           دقة الموديل
         </button>
       </p>
-      <Btn kind="ghost" class="w-full" onClick={() => setForce((x) => x + 1)}>
-        احسبها تاني
-      </Btn>
       <Updated at={st.at} offline={st.offline} />
-    </main>
+    </Page>
   );
 }
 
@@ -399,72 +414,108 @@ function LeaguePlay(p: { opt: OptionView; pm: Map<number, PlanPlayer>; gw: numbe
   if (!p.leagues.length) return null;
   const nm = (x: number) => p.pm.get(x)?.name ?? `#${x}`;
   const squad = new Set(p.opt.squadAfter);
+  const MODE_ICON = { lead: 'shield', chase: 'zap', mid: 'target' } as const;
+  const lbl = (l: 'protect' | 'close' | null) =>
+    l === 'protect' ? (
+      <Badge tone="info">
+        <Icon name="shield" class="h-3.5 w-3.5" stroke={2.2} />
+        بيحميك
+      </Badge>
+    ) : l === 'close' ? (
+      <Badge tone="brand">
+        <Icon name="zap" class="h-3.5 w-3.5" stroke={2.2} />
+        بيقرّبك
+      </Badge>
+    ) : (
+      <Badge>عادي</Badge>
+    );
   return (
     <Card title="اللعب على الدوري">
       {p.leagues.length > 1 && (
-        <div class="mb-2 flex gap-1.5 overflow-x-auto pb-1">
+        <ScrollRow class="mb-3">
           {p.leagues.map((l) => (
-            <button key={l.id} onClick={() => setSel(l.id)} class={`min-h-11 shrink-0 rounded-xl border px-3 text-sm ${l.id === id ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-card'}`}>
+            <Pill key={l.id} on={l.id === id} onClick={() => setSel(l.id)}>
               <Name>{l.name}</Name>
-            </button>
+            </Pill>
           ))}
-        </div>
+        </ScrollRow>
       )}
       {!data && <Skeleton h="h-24" />}
       {data && !calc && <p class="text-sm text-mute">مش لاقي ترتيبك في الدوري ده.</p>}
       {calc && (
-        <div class="space-y-2">
-          <p class="font-semibold">{MODE_AR[calc.stance.mode]}</p>
-          <p class="text-sm text-mute">
-            ترتيبك {calc.stance.rank} من {p.leagues.find((l) => l.id === id)?.size ?? calc.stance.members}
-            {calc.stance.ahead !== null ? ` · متقدم على التاني بـ ${calc.stance.ahead} نقطة` : ` · متأخر عن الأول بـ ${calc.stance.behind} نقطة`} · فاضل {calc.stance.gwsLeft} جولة
-          </p>
+        <div class="space-y-3">
+          <Row
+            class="!px-0 !py-0"
+            icon={<IconTile icon={MODE_ICON[calc.stance.mode]} tone={calc.stance.mode === 'lead' ? 'info' : calc.stance.mode === 'chase' ? 'warn' : 'brand'} />}
+            title={<span class="font-semibold">{MODE_AR[calc.stance.mode]}</span>}
+            sub={
+              <>
+                ترتيبك {calc.stance.rank} من {p.leagues.find((l) => l.id === id)?.size ?? calc.stance.members}
+                {calc.stance.ahead !== null ? ` · متقدم على التاني بـ ${calc.stance.ahead} نقطة` : ` · متأخر عن الأول بـ ${calc.stance.behind} نقطة`} · فاضل {calc.stance.gwsLeft} جولة
+              </>
+            }
+          />
           {!calc.cap && <Note>تشكيلات منافسينك بتتحمل بعد الديدلاين بحوالي 45 دقيقة. الحسبة هتظهر بعدها.</Note>}
           {calc.cap && (
             <>
               <div class="rounded-xl bg-card2 p-3 text-sm">
-                <p>
-                  الكابتن للدوري: <span class="font-semibold">{nm(calc.cap.pick.id)}</span>{' '}
-                  {calc.cap.pick.label === 'protect' ? '🛡️ ده بيحميك' : calc.cap.pick.label === 'close' ? '🚀 ده بيقرّبك' : ''}
+                <SubHead class="mb-1.5">الكابتن للدوري</SubHead>
+                <p class="flex flex-wrap items-center gap-2">
+                  <CapBadge v="C" />
+                  <span class="text-base font-bold">
+                    <Name>{nm(calc.cap.pick.id)}</Name>
+                  </span>
+                  {calc.cap.pick.label && lbl(calc.cap.pick.label)}
                 </p>
-                <p class="mt-1 text-mute">
+                <p class="mt-1.5 leading-relaxed text-mute">
                   منافسينك ماسكينه بـ EO {x1(calc.cap.pick.eo)}. لو جاب {calc.cap.pick.hi} وانت كابتنه، بتكسب على متوسطهم {x1(calc.cap.pick.swingIfCaptain)} نقطة.
                 </p>
                 {calc.cap.pick.id === calc.cap.best.id && calc.stance.mode === 'chase' && (
-                  <p class="mt-1 text-mute">مفيش ديفرنشال قريب منه في المتوقع (لحد 0.8 نقطة) وفي السقف، فالأعلى في المتوقع هو الأحسن حتى وانت بتطارد.</p>
+                  <p class="mt-1 leading-relaxed text-mute">مفيش ديفرنشال قريب منه في المتوقع (لحد 0.8 نقطة) وفي السقف، فالأعلى في المتوقع هو الأحسن حتى وانت بتطارد.</p>
                 )}
                 {calc.cap.pick.id === calc.cap.best.id && calc.stance.mode === 'lead' && calc.cap.pick.label !== 'protect' && (
-                  <p class="mt-1 text-mute">مفيش كابتن منافسينك ماسكينه أكتر وقريب منه في المتوقع (لحد 0.6 نقطة).</p>
+                  <p class="mt-1 leading-relaxed text-mute">مفيش كابتن منافسينك ماسكينه أكتر وقريب منه في المتوقع (لحد 0.6 نقطة).</p>
                 )}
                 {calc.cap.pick.id !== calc.cap.best.id && (
-                  <p class="mt-1 text-mute">
+                  <p class="mt-1 leading-relaxed text-mute">
                     بدل {nm(calc.cap.best.id)} (الأعلى في المتوقع): بتتنازل عن {x1(calc.cap.cost)} نقطة متوقعة.
                     {calc.cap.best.swingIfNot < 0 ? ` ولو ${nm(calc.cap.best.id)} جاب ${calc.cap.best.hi}، بتخسر ${x1(-calc.cap.best.swingIfNot)} على متوسطهم.` : ''}
                   </p>
                 )}
               </div>
               {p.opt.moves.length > 0 && (
-                <ul class="text-sm">
-                  {p.opt.moves.map((m) => {
-                    const t = transferLeagueLabel(m.in, calc.ins!.eo);
-                    return (
-                      <li key={m.in}>
-                        {nm(m.in)}: {t.label === 'protect' ? '🛡️ بيحميك' : t.label === 'close' ? '🚀 بيقرّبك' : 'عادي'} <span class="text-mute">(EO عندهم {x1(t.eo)})</span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <div>
+                  <SubHead class="mb-1">الداخلين قدام منافسينك</SubHead>
+                  <ul class="divide-y divide-line">
+                    {p.opt.moves.map((m) => {
+                      const t = transferLeagueLabel(m.in, calc.ins!.eo);
+                      return (
+                        <li key={m.in} class="flex items-center justify-between gap-2 py-2 text-sm">
+                          <span class="font-semibold">
+                            <Name>{nm(m.in)}</Name>
+                          </span>
+                          <span class="flex items-center gap-2">
+                            <span class="text-xs text-mute">EO {x1(t.eo)}</span>
+                            {lbl(t.label)}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               )}
               {calc.ins!.threats.filter((x) => !squad.has(x.id)).length > 0 && (
-                <p class="text-sm text-mute">
-                  ⚠️ عندهم ومش عندك: {calc.ins!.threats.filter((x) => !squad.has(x.id)).slice(0, 3).map((x) => `${nm(x.id)} (${x1(x.eo)})`).join('، ')}
-                </p>
+                <Note kind="warn">
+                  عندهم ومش عندك: {calc.ins!.threats.filter((x) => !squad.has(x.id)).slice(0, 3).map((x) => `${nm(x.id)} (${x1(x.eo)})`).join('، ')}
+                </Note>
               )}
             </>
           )}
         </div>
       )}
-      <p class="mt-2 text-xs text-mute">EO = متوسط مضاعف اللاعب عند منافسينك (الكابتن 2). لو جاب نقط: انت بتكسب (مضاعفك − EO) × نقطه.</p>
+      <Help label="يعني إيه EO؟">
+        <p>EO = متوسط مضاعف اللاعب عند منافسينك (الكابتن 2). لو جاب نقط: انت بتكسب (مضاعفك − EO) × نقطه.</p>
+      </Help>
     </Card>
   );
 }
@@ -479,79 +530,101 @@ function SeasonChips(p: { plan: SeasonChipPlan; values: Record<string, { gw: num
     ['النص الأول (لحد الجولة 19)', firstHalf, p.used.filter((u) => u.event < 20)],
     ['النص التاني (من الجولة 20): FPL بتديك الأربع شيبس من جديد', p.plan.items.filter((it) => it.stopEvent >= 20), p.used.filter((u) => u.event >= 20)],
   ];
+  const status = (it: ChipPlanItem) =>
+    it.open ? (
+      <Badge>لسه بدري</Badge>
+    ) : it.wait ? (
+      <Badge tone="warn">استنى</Badge>
+    ) : it.gw === p.gw ? (
+      <Badge tone="solid">الجولة دي</Badge>
+    ) : (
+      <Badge tone="brand">الجولة {it.gw}</Badge>
+    );
   return (
-    <Card title="خطة الشيبس للموسم">
-      {halves.map(([title, items, used]) => (items.length > 0 || used.length > 0) && (
-      <div key={title} class="mb-3 last:mb-0">
-      <h3 class="mb-2 text-sm font-bold text-mute">{title}</h3>
-      {used.length > 0 && (
-        <p class="mb-2 text-sm">
-          ✅ لعبت: {used.map((u) => `${CHIP_AR[u.name] ?? u.name} (الجولة ${u.event})`).join('، ')}
-        </p>
+    <Card title="خطة الشيبس للموسم" flush>
+      {halves.map(
+        ([title, items, used]) =>
+          (items.length > 0 || used.length > 0) && (
+            <div key={title} class="border-t border-line">
+              <div class="bg-card2/60 px-4 py-2">
+                <SubHead>{title}</SubHead>
+              </div>
+              {used.length > 0 && (
+                <p class="flex items-center gap-2 border-t border-line px-4 py-2.5 text-sm text-mute">
+                  <Icon name="check" class="h-4 w-4 text-brand" stroke={2.4} />
+                  لعبت: {used.map((u) => `${CHIP_AR[u.name] ?? u.name} (الجولة ${u.event})`).join('، ')}
+                </p>
+              )}
+              {items.length === 0 && <p class="border-t border-line px-4 py-2.5 text-sm text-mute">مفيش شيبس فاضلة في النص ده.</p>}
+              <ul class="divide-y divide-line border-t border-line">
+                {items.map((it) => {
+                  const key = `${it.chip}:${it.stopEvent}`;
+                  const vals = p.values[it.chip]?.filter((v) => v.gw <= it.stopEvent && v.gw >= it.startEvent) ?? [];
+                  const max = Math.max(1, ...vals.map((v) => v.gain));
+                  const diff = it.alt ? it.gain - it.alt.gain : null;
+                  const active = !it.open && !it.wait;
+                  const isOpen = open === key;
+                  return (
+                    <li key={key}>
+                      <button class="row-press flex w-full items-start gap-3 px-4 py-3 text-start" onClick={() => setOpen(isOpen ? null : key)} aria-expanded={isOpen}>
+                        <IconTile icon="ticket" tone={active && it.gw === p.gw ? 'brand' : it.wait ? 'warn' : 'mute'} />
+                        <span class="min-w-0 flex-1">
+                          <span class="flex flex-wrap items-center gap-2">
+                            <span class="font-semibold">{CHIP_AR[it.chip]}</span>
+                            {status(it)}
+                            {active && (
+                              <span class="text-sm font-bold text-brand">
+                                <Signed v={it.gain} />
+                              </span>
+                            )}
+                            {active && !it.exact && <span class="text-xs text-mute">(تقدير)</span>}
+                          </span>
+                          <span class="mt-1 block text-xs leading-relaxed text-mute">
+                            {it.wait && `أحسن جولة ليها لحد دلوقتي (${it.gw}) هتجيب +${x1(it.gain)} بس، وده قليل. استناها لجولة فيها دبل أو بلانك، ولو مجاش هقولك تلعبها قبل الجولة ${it.stopEvent} ما تخلص.`}
+                            {it.open && 'مفيش دبل أو بلانك معروف لسه في مداها، فالجولات شبه بعض. هتتحدد لما الماتشات تتعرف.'}
+                            {active && it.chip === '3xc' && it.captain && (
+                              <span class="block">
+                                على {p.name(it.captain.id)} ({x1(it.captain.xp)})
+                                {it.captain.p15 !== null && ` · احتمال 15 نقطة أو أكتر ${Math.round(it.captain.p15 * 100)}%`}
+                                {it.captain.range && ` · المدى ${it.captain.range[0]}–${it.captain.range[1]}`}
+                              </span>
+                            )}
+                            {active && it.afterWc && <span class="block">على فريق الوايلد كارد: الوايلد كارد بيجيب بنش قوي عشان البنش بوست ده.</span>}
+                            {active && diff !== null && it.alt && (
+                              <span class="block">{diff >= 0.05 ? `أحسن من الجولة ${it.alt.gw} بـ ${x1(diff)} نقطة` : `زي الجولة ${it.alt.gw} تقريبًا`}</span>
+                            )}
+                          </span>
+                        </span>
+                        {vals.length > 0 && <Icon name="down" class={`mt-2 h-4 w-4 shrink-0 text-faint transition-transform ${isOpen ? 'rotate-180' : ''}`} />}
+                      </button>
+                      {isOpen && vals.length > 0 && (
+                        <div class="fade-in px-4 pb-3">
+                          <div class="flex items-end gap-1 rounded-xl bg-card2 p-3" aria-hidden>
+                            {vals.map((v) => (
+                              <div key={v.gw} class="flex flex-1 flex-col items-center gap-1">
+                                <div class={`w-full rounded-md ${v.gw === it.gw ? 'bg-brand' : v.exact ? 'bg-line2' : 'bg-line2/50'}`} style={{ height: `${6 + (Math.max(0, v.gain) / max) * 40}px` }} />
+                                <span class="text-[11px] text-mute">{v.gw}</span>
+                              </div>
+                            ))}
+                          </div>
+                          {it.squad && it.gw === p.gw && <p class="mt-2 text-sm">الـ 15: {it.squad.map(p.name).join('، ')}</p>}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ),
       )}
-      {items.length === 0 && <p class="text-sm text-mute">مفيش شيبس فاضلة في النص ده.</p>}
-      <ul class="space-y-3">
-        {items.map((it) => {
-          const key = `${it.chip}:${it.stopEvent}`;
-          const vals = p.values[it.chip]?.filter((v) => v.gw <= it.stopEvent && v.gw >= it.startEvent) ?? [];
-          const max = Math.max(1, ...vals.map((v) => v.gain));
-          const diff = it.alt ? it.gain - it.alt.gain : null;
-          return (
-            <li key={key}>
-              <button class="flex w-full min-h-11 items-center justify-between text-start" onClick={() => setOpen(open === key ? null : key)} aria-expanded={open === key}>
-                <span>
-                  <span class="font-semibold">{CHIP_AR[it.chip]}</span>
-                </span>
-                <span class={`text-sm ${it.gw === p.gw && !it.wait && !it.open ? 'font-bold text-brand' : ''}`}>
-                  {it.open ? 'لسه بدري' : it.wait ? 'استنى' : it.gw === p.gw ? 'الجولة دي' : `الجولة ${it.gw}`}
-                  {!it.open && !it.wait && ` · +${x1(it.gain)}`}
-                  {!it.exact && !it.open && !it.wait && <span class="ms-1 text-xs text-mute">(تقدير)</span>}
-                </span>
-              </button>
-              {it.wait && (
-                <p class="text-xs text-mute">
-                  أحسن جولة ليها لحد دلوقتي ({it.gw}) هتجيب +{x1(it.gain)} بس، وده قليل. استناها لجولة فيها دبل أو بلانك، ولو مجاش هقولك تلعبها قبل الجولة {it.stopEvent} ما تخلص.
-                </p>
-              )}
-              {it.chip === '3xc' && it.captain && !it.open && !it.wait && (
-                <p class="text-sm text-mute">
-                  على {p.name(it.captain.id)} ({x1(it.captain.xp)})
-                  {it.captain.p15 !== null && ` · احتمال 15 نقطة أو أكتر ${Math.round(it.captain.p15 * 100)}%`}
-                  {it.captain.range && ` · المدى ${it.captain.range[0]}–${it.captain.range[1]}`}
-                </p>
-              )}
-              {it.afterWc && !it.open && !it.wait && <p class="text-xs text-mute">على فريق الوايلد كارد: الوايلد كارد بيجيب بنش قوي عشان البنش بوست ده.</p>}
-              {it.open && <p class="text-xs text-mute">مفيش دبل أو بلانك معروف لسه في مداها، فالجولات شبه بعض. هتتحدد لما الماتشات تتعرف.</p>}
-              {!it.open && !it.wait && diff !== null && it.alt && (
-                <p class="text-xs text-mute">
-                  {diff >= 0.05 ? `أحسن من الجولة ${it.alt.gw} بـ ${x1(diff)} نقطة` : `زي الجولة ${it.alt.gw} تقريبًا`}
-                </p>
-              )}
-              {open === key && (
-                <div class="mt-2">
-                  <div class="flex items-end gap-1" aria-hidden>
-                    {vals.map((v) => (
-                      <div key={v.gw} class="flex flex-1 flex-col items-center gap-1">
-                        <div class={`w-full rounded-md ${v.gw === it.gw ? 'bg-brand' : v.exact ? 'bg-line' : 'bg-line/50'}`} style={{ height: `${6 + (Math.max(0, v.gain) / max) * 40}px` }} />
-                        <span class="text-[11px] text-mute">{v.gw}</span>
-                      </div>
-                    ))}
-                  </div>
-                  {it.squad && it.gw === p.gw && <p class="mt-2 text-sm">الـ 15: {it.squad.map(p.name).join('، ')}</p>}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <div class="space-y-3 border-t border-line px-4 py-3">
+        {lastStop !== null && lastStop - p.gw <= 4 && (
+          <Note kind="warn">
+            شيبس النص الأول بتضيع بعد ديدلاين الجولة {lastStop}: {lastStop - p.gw + 1} {lastStop - p.gw + 1 === 1 ? 'جولة' : 'جولات'} فاضلين.
+          </Note>
+        )}
+        <p class="text-xs text-faint">الجولات الـ 6 الجاية من التوقعات نفسها، والأبعد تقدير من الدبل والبلانك. اتحسبت على فريقك الحالي. دوس على أي شيبة تشوف كل جولة جابت كام.</p>
       </div>
-      ))}
-      <p class="mt-2 text-xs text-mute">الجولات الـ 6 الجاية من التوقعات نفسها، والأبعد تقدير من الدبل والبلانك. اتحسبت على فريقك الحالي.</p>
-      {lastStop !== null && lastStop - p.gw <= 4 && (
-        <Note kind="warn">
-          شيبس النص الأول بتضيع بعد ديدلاين الجولة {lastStop}: {lastStop - p.gw + 1} {lastStop - p.gw + 1 === 1 ? 'جولة' : 'جولات'} فاضلين.
-        </Note>
-      )}
     </Card>
   );
 }
@@ -561,35 +634,41 @@ function Chips(p: { chips: ChipAdvice[]; gw: number }) {
   const stop = p.chips[0]!.stopEvent;
   return (
     <Card title="الشيبس">
-      <div class="space-y-3">
+      <div class="space-y-4">
         {p.chips.map((c) => {
           const max = Math.max(1, ...c.perGw.map((x) => x.gain));
           return (
             <div key={c.chip}>
               <div class="flex items-center justify-between">
                 <span class="font-semibold">{CHIP_AR[c.chip]}</span>
-                <span class="text-sm text-brand">{c.best ? `أحسن جولة: ${c.best.gw} (+${x1(c.best.gain)})` : '-'}</span>
+                {c.best ? (
+                  <Badge tone="brand">
+                    أحسن جولة: {c.best.gw} (<Signed v={c.best.gain} />)
+                  </Badge>
+                ) : (
+                  <Badge>-</Badge>
+                )}
               </div>
-              <div class="mt-2 flex items-end gap-1.5" aria-hidden>
+              <div class="mt-2 flex items-end gap-1.5 rounded-xl bg-card2 p-3" aria-hidden>
                 {c.perGw.map((x) => (
                   <div key={x.gw} class="flex flex-1 flex-col items-center gap-1">
-                    <div class={`w-full rounded-md ${x.gw === c.best?.gw ? 'bg-brand' : 'bg-line'}`} style={{ height: `${8 + (x.gain / max) * 40}px` }} />
-                    <span class="text-[13px] text-mute">{x.gw}</span>
+                    <div class={`w-full rounded-md ${x.gw === c.best?.gw ? 'bg-brand' : 'bg-line2'}`} style={{ height: `${8 + (x.gain / max) * 40}px` }} />
+                    <span class="text-[12px] text-mute">{x.gw}</span>
                   </div>
                 ))}
               </div>
             </div>
           );
         })}
+        <Note kind="warn">
+          الشيبس دي بتضيع بعد ديدلاين الجولة {stop}: {stop - p.gw + 1} {stop - p.gw + 1 === 1 ? 'جولة' : 'جولات'} فاضلين.
+        </Note>
       </div>
-      <Note kind="warn">
-        الشيبس دي بتضيع بعد ديدلاين الجولة {stop}: {stop - p.gw + 1} {stop - p.gw + 1 === 1 ? 'جولة' : 'جولات'} فاضلين.
-      </Note>
     </Card>
   );
 }
 
-/** فريق الفري هيت (أو الوايلد كارد) على الملعب (D58)، والدكة بالترتيب، ومقارنته بالتبديلات العادية بالأرقام */
+/** فريق الفري هيت (أو الوايلد كارد) على الملعب (D59)، والدكة بالترتيب، ومقارنته بالتبديلات العادية بالأرقام */
 function SquadChipCard(p: {
   chip: ChipPlanItem;
   lineup: { xi: number[]; bench: number[]; captain: number; vice: number; points: number };
@@ -612,7 +691,7 @@ function SquadChipCard(p: {
   const better = alt ? diff - alt.gain : diff;
   return (
     <>
-      <Card title={`فريق ${name} (الجولة ${p.gw})`}>
+      <Card title={`فريق ${name}`} sub={`الجولة ${p.gw} · ${x1(lineup.points)} نقطة متوقعة`}>
         <Pitch
           rows={pitchRows(chip.squad!, lineup.xi, lineup.bench, (id) => pm.get(id)?.pos ?? 'MID').rows.map((row) =>
             row.map((id) => {
@@ -640,51 +719,36 @@ function SquadChipCard(p: {
           </ol>
         </div>
         <p class="mt-2 text-xs text-mute">
-          تمن الـ 15: {money(cost)} من فلوسك {money(p.budget)} (فلوس بيع فريقك + البنك). الكابتن C والنايب V.
+          تمن الـ 15: <Money v={cost} /> من فلوسك <Money v={p.budget} /> (فلوس بيع فريقك + البنك).
         </p>
       </Card>
 
       <Card title={`${name} ولا التبديلات المجانية؟`}>
-        <table class="w-full text-sm">
-          <tbody>
-            <tr class="border-b border-line">
-              <td class="py-2">بالتبديلات المجانية ({p.rec.moves.length ? `${p.rec.moves.length === 1 ? 'تبديلة واحدة' : p.rec.moves.length === 2 ? 'تبديلتين' : `${p.rec.moves.length} تبديلات`}${p.rec.hits ? ` و-${p.rec.hits * 4}` : ''}` : 'من غير تبديل'})</td>
-              <td class="py-2 text-end font-semibold">{x1(viaMoves)} نقطة</td>
-            </tr>
-            <tr class="border-b border-line">
-              <td class="py-2">ب{name}</td>
-              <td class="py-2 text-end font-semibold">{x1(viaChip)} نقطة</td>
-            </tr>
-            <tr>
-              <td class="py-2">الفرق الجولة دي</td>
-              <td class={`py-2 text-end font-bold ${diff > 0 ? 'text-brand' : ''}`}>{diff >= 0 ? '+' : ''}{x1(diff)}</td>
-            </tr>
-          </tbody>
-        </table>
-        <ul class="mt-2 space-y-1.5 text-sm">
-          {fh && (
-            <li>
-              • الفري هيت للجولة دي بس. بعدها فريقك بيرجع زي ما هو، وتبديلاتك المجانية مش بتضيع. يعني التبديلات المقترحة مش هتروح عليك: هتعملها الجولة الجاية بدل دي.
-            </li>
-          )}
+        <Stats cols={3}>
+          <Stat label="بالتبديلات" value={x1(viaMoves)} sub={p.rec.moves.length ? `${p.rec.moves.length} ${p.rec.moves.length === 1 ? 'تبديلة' : 'تبديلات'}${p.rec.hits ? ` و-${p.rec.hits * 4}` : ''}` : 'من غير تبديل'} />
+          <Stat label={`ب${name}`} value={x1(viaChip)} sub="نقطة" />
+          <Stat label="الفرق" value={<Signed v={diff} tone />} sub="الجولة دي" />
+        </Stats>
+        <ul class="mt-3 space-y-2 text-sm leading-relaxed">
+          {fh && <li class="text-mute">الفري هيت للجولة دي بس. بعدها فريقك بيرجع زي ما هو، وتبديلاتك المجانية مش بتضيع. يعني التبديلات المقترحة مش هتروح عليك: هتعملها الجولة الجاية بدل دي.</li>}
           {alt ? (
-            <li>
-              • لو أجّلته، أحسن جولة تانية ليه هي الجولة {alt.gw}، ومكسبه هناك حوالي +{x1(alt.gain)} بس.
-            </li>
+            <li class="text-mute">لو أجّلته، أحسن جولة تانية ليه هي الجولة {alt.gw}، ومكسبه هناك حوالي +{x1(alt.gain)} بس.</li>
           ) : (
-            <li>• مفيش جولة تانية قبل ما يضيع (الجولة {chip.stopEvent}) هيجيب فيها أكتر من كده.</li>
-          )}
-          <li class="font-semibold">
-            {better > 0
-              ? `👈 الأحسن تلعب ${name} الجولة دي: هتكسب حوالي +${x1(diff)} نقطة متوقعة، وده أكتر من أي جولة تانية بـ ${x1(better)}.`
-              : `👈 الفرق قريب من الصفر، فتلعبه الجولة دي أو تستنى مش هيفرق كتير.`}
-          </li>
-          {fh && better > 0 && diff < 3 && (
-            <li class="text-mute">
-              • الفرق مش كبير (أقل من 3 نقط). لو عاوز تستناه لجولة فيها بلانك أو دبل، المساعد مش شايف واحدة قبل الجولة {chip.stopEvent}، وهو بيضيع بعد ديدلاينها.
-            </li>
+            <li class="text-mute">مفيش جولة تانية قبل ما يضيع (الجولة {chip.stopEvent}) هيجيب فيها أكتر من كده.</li>
           )}
         </ul>
+        <Note kind={better > 0 ? 'ok' : 'info'} class="mt-3">
+          <span class="font-semibold">
+            {better > 0
+              ? `الأحسن تلعب ${name} الجولة دي: هتكسب حوالي +${x1(diff)} نقطة متوقعة، وده أكتر من أي جولة تانية بـ ${x1(better)}.`
+              : `الفرق قريب من الصفر، فتلعبه الجولة دي أو تستنى مش هيفرق كتير.`}
+          </span>
+        </Note>
+        {fh && better > 0 && diff < 3 && (
+          <p class="mt-2 text-xs text-mute">
+            الفرق مش كبير (أقل من 3 نقط). لو عاوز تستناه لجولة فيها بلانك أو دبل، المساعد مش شايف واحدة قبل الجولة {chip.stopEvent}، وهو بيضيع بعد ديدلاينها.
+          </p>
+        )}
       </Card>
     </>
   );

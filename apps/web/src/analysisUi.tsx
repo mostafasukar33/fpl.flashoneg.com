@@ -70,5 +70,3 @@ export function toggleCompare(id: number): number[] {
   return next;
 }
 
-/** المتاح: a، والمشكوك فيه d، والباقي غايب */
-export const STATUS_DOT: Record<string, string> = { a: '', d: '🟡', i: '🔴', s: '🟥', u: '⚫', n: '⚫' };

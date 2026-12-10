@@ -7,7 +7,7 @@ import { navigate, useRoute } from './router';
 import { Onboarding } from './screens/Onboarding';
 import { Home } from './screens/Home';
 import { More } from './screens/More';
-import { Skeleton } from './ui';
+import { Icon, PageSkeleton, type IconName } from './ui';
 import type { FunctionComponent } from 'preact';
 
 /**
@@ -55,47 +55,47 @@ function Lazy(p: { name: string; props?: Record<string, unknown>; load?: Loader 
       alive = false;
     };
   }, [p.name]);
-  return C ? <C {...(p.props ?? {})} /> : (
-    <main class="px-4 pt-safe">
-      <Skeleton h="h-96" />
-    </main>
-  );
+  return C ? <C {...(p.props ?? {})} /> : <PageSkeleton />;
 }
 
-const TABS = [
-  { path: '/', label: 'الرئيسية', icon: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z' },
-  { path: '/plan', label: 'الخطة', icon: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9' },
-  { path: '/rating', label: 'تقييمي', icon: 'M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z' },
-  { path: '/live', label: 'لايف', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2' },
-  { path: '/league', label: 'الدوري', icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3' },
-  { path: '/more', label: 'المزيد', icon: 'M5 12h.01M12 12h.01M19 12h.01' },
+const TABS: { path: string; label: string; icon: IconName }[] = [
+  { path: '/', label: 'الرئيسية', icon: 'home' },
+  { path: '/plan', label: 'الخطة', icon: 'plan' },
+  { path: '/rating', label: 'تقييمي', icon: 'star' },
+  { path: '/live', label: 'لايف', icon: 'live' },
+  { path: '/league', label: 'الدوري', icon: 'trophy' },
+  { path: '/more', label: 'المزيد', icon: 'grid' },
 ];
 /** الشاشات اللي جوه "المزيد": التاب بتاعها يفضل منوّر */
 const MORE = ['/more', '/inbox', '/planner', '/model', '/settings', '/status', '/fdr', '/players', '/player', '/compare', '/prices', '/season', '/install', '/ledger'];
 
 function TabBar(p: { path: string; unread: number }) {
   return (
-    <nav class="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/95 backdrop-blur">
-      <ul class="mx-auto flex max-w-lg">
+    <nav class="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/85 backdrop-blur-xl">
+      <ul class="mx-auto flex max-w-lg px-1">
         {TABS.map((t) => {
           const on = p.path === t.path || (t.path === '/more' && MORE.includes(p.path));
           return (
             <li class="flex-1" key={t.path}>
               <a
                 href={t.path}
+                aria-current={on ? 'page' : undefined}
                 onClick={(e) => {
                   e.preventDefault();
-                  navigate(t.path);
+                  if (on) window.scrollTo({ top: 0, behavior: 'smooth' });
+                  if (p.path !== t.path) navigate(t.path);
                 }}
-                class={`relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[13px] ${on ? 'text-brand' : 'text-mute'}`}
+                class="press flex min-h-[60px] flex-col items-center justify-center gap-0.5 pt-1.5 text-[13px] font-semibold"
               >
-                <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d={t.icon} />
-                </svg>
-                {t.label}
-                {t.path === '/more' && p.unread > 0 && (
-                  <span class="absolute top-1.5 start-[calc(50%+6px)] min-w-5 rounded-full bg-bad px-1 text-center text-[13px] leading-5 text-white">{p.unread}</span>
-                )}
+                <span class={`relative grid h-8 w-14 place-items-center rounded-full transition-colors ${on ? 'bg-brand/15 text-brand' : 'text-mute'}`}>
+                  <Icon name={t.icon} class="h-[22px] w-[22px]" stroke={on ? 2.2 : 1.8} />
+                  {t.path === '/more' && p.unread > 0 && (
+                    <span class="absolute -top-1 end-1.5 min-w-[18px] rounded-full bg-bad px-1 text-center text-[11px] font-bold leading-[18px] text-white ring-2 ring-bg">
+                      {p.unread > 9 ? '9+' : p.unread}
+                    </span>
+                  )}
+                </span>
+                <span class={on ? 'text-ink' : 'text-mute'}>{t.label}</span>
               </a>
             </li>
           );
@@ -131,9 +131,12 @@ function UpdateBanner() {
   }, []);
   if (!waiting) return null;
   return (
-    <div class="fixed inset-x-3 bottom-20 z-30 mx-auto flex max-w-lg items-center justify-between gap-3 rounded-2xl border border-brand/40 bg-card2 p-3 shadow-xl">
-      <span class="text-sm">في تحديث جديد للأبلكيشن ✨</span>
-      <button class="min-h-11 rounded-xl bg-brand px-4 font-semibold text-bg" onClick={() => waiting.postMessage({ type: 'SKIP_WAITING' })}>
+    <div class="pop fade-in fixed inset-x-3 bottom-24 z-30 mx-auto flex max-w-lg items-center justify-between gap-3 rounded-2xl border border-line bg-raise p-3">
+      <span class="flex items-center gap-2 text-sm font-semibold">
+        <Icon name="download" class="h-5 w-5 text-brand" />
+        في نسخة جديدة من الأبلكيشن
+      </span>
+      <button class="press min-h-11 rounded-xl bg-brand px-4 font-bold text-onbrand" onClick={() => waiting.postMessage({ type: 'SKIP_WAITING' })}>
         حدّث
       </button>
     </div>
@@ -204,7 +207,7 @@ function App() {
 
   const showTabs = authed && path !== '/onboarding';
   return (
-    <div class={`mx-auto min-h-dvh max-w-lg ${showTabs ? 'pb-24' : ''}`}>
+    <div class={`mx-auto min-h-dvh max-w-lg ${showTabs ? 'pb-28' : ''}`}>
       {screen}
       {showTabs && <TabBar path={path} unread={unread} />}
       <UpdateBanner />

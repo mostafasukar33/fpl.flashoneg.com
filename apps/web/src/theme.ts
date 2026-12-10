@@ -16,7 +16,7 @@ export function getTheme(): ThemeMode {
 function apply(mode: ThemeMode) {
   const light = mode === 'light' || (mode === 'auto' && mq.matches);
   document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#f3f5f8' : '#0b0f14');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', light ? '#f2f4f7' : '#0a0e13');
   document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', light ? 'default' : 'black-translucent');
 }
 

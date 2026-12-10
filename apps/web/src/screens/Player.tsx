@@ -4,7 +4,7 @@ import { cachedGet } from '../api';
 import { useAnalysis } from '../brain';
 import { getCompare, LEVEL_BG, level, POS_AR, price, quintiles, r1, row, sum, toggleCompare } from '../analysisUi';
 import { navigate, useRoute } from '../router';
-import { Btn, Card, ErrorBox, Name, Note, Range, Skeleton } from '../ui';
+import { Badge, Btn, Card, ErrorBox, HeaderBtn, Help, Icon, Money, Name, Note, Page, PageHeader, Range, Skeleton, Stats, TeamTag } from '../ui';
 
 interface Summary {
   history: {
@@ -24,10 +24,10 @@ interface Summary {
 }
 
 const Stat = (p: { label: string; value: string | number; hint?: string }) => (
-  <div class="rounded-xl bg-card2 p-2 text-center">
-    <div class="text-base font-semibold ltr">{p.value}</div>
+  <div class="px-1.5 py-2.5 text-center">
+    <div class="ltr text-lg font-bold leading-tight">{p.value}</div>
     <div class="text-[13px] text-mute">{p.label}</div>
-    {p.hint && <div class="text-[12px] text-mute">{p.hint}</div>}
+    {p.hint && <div class="text-[12px] text-faint">{p.hint}</div>}
   </div>
 );
 
@@ -58,29 +58,41 @@ export function Player() {
   const last = (sum6?.history ?? []).slice(-6).reverse();
   const per90 = (x: number) => (s && s.minutes > 0 ? r1((x / s.minutes) * 90) : '-');
 
-  if (!id) return <main class="px-4 pt-safe">مفيش لاعب</main>;
+  if (!id)
+    return (
+      <Page>
+        <PageHeader title="لاعب" back="/players" />
+        <Note>مفيش لاعب</Note>
+      </Page>
+    );
+  const inCmp = cmp.includes(id);
   return (
-    <main class="pt-safe space-y-3 px-4">
-      <header class="mt-2 flex items-start justify-between gap-2">
-        <div>
-          <button class="text-sm text-mute" onClick={() => history.back()}>
-            ‹ رجوع
-          </button>
-          <h1 class="text-xl font-bold">{r ? <Name>{row.name(r)}</Name> : '...'}</h1>
-          {r && (
-            <p class="text-sm text-mute">
-              <bdi>{a.team(row.team(r))}</bdi> · {POS_AR[row.type(r)]} · <span class="ltr">£{price(row.price(r))}</span> · ملكية <span class="ltr">{row.owned(r).toFixed(1)}%</span>
-            </p>
-          )}
+    <Page>
+      <PageHeader
+        back="/players"
+        title={r ? <Name>{row.name(r)}</Name> : '...'}
+        sub={r ? <>{POS_AR[row.type(r)]} · <bdi>{a.team(row.team(r))}</bdi></> : undefined}
+        actions={
+          <HeaderBtn icon={inCmp ? 'check' : 'swap'} on={inCmp} onClick={() => setCmp(toggleCompare(id))}>
+            {inCmp ? 'في المقارنة' : 'قارن'}
+          </HeaderBtn>
+        }
+      />
+
+      {r && (
+        <div class="flex flex-wrap items-center gap-1.5">
+          <TeamTag class="!text-[13px] !leading-6">{a.team(row.team(r))}</TeamTag>
+          <Badge tone="cyan">
+            <Money v={row.price(r)} />
+          </Badge>
+          <Badge>ملكية <bdi class="ltr">{row.owned(r).toFixed(1)}%</bdi></Badge>
+          {pStart !== undefined && <Badge tone={pStart >= 0.75 ? 'brand' : pStart >= 0.5 ? 'warn' : 'bad'}>يبدأ الجاية {Math.round(pStart * 100)}%</Badge>}
         </div>
-        <Btn kind={cmp.includes(id) ? 'primary' : 'ghost'} onClick={() => setCmp(toggleCompare(id))}>
-          {cmp.includes(id) ? '✓ في المقارنة' : '⇄ قارن'}
+      )}
+      {cmp.length >= 2 && inCmp && (
+        <Btn kind="soft" icon="swap" class="w-full" onClick={() => navigate(`/compare?ids=${cmp.join(',')}`)}>
+          افتح المقارنة ({cmp.length})
         </Btn>
-      </header>
-      {cmp.length >= 2 && cmp.includes(id) && (
-        <button class="text-sm text-brand2" onClick={() => navigate(`/compare?ids=${cmp.join(',')}`)}>
-          افتح المقارنة ({cmp.length}) ‹
-        </button>
       )}
 
       {a.loading && <Skeleton h="h-64" />}
@@ -93,21 +105,21 @@ export function Player() {
       )}
 
       {r && xp.length > 0 && (
-        <Card title="توقعنا للجولات الجاية">
+        <Card title="توقعنا للجولات الجاية" sub={`${r1(sum(xp))} نقطة في ${gws.length} جولات`}>
           <div class="flex items-end gap-1.5">
             {gws.map((g, i) => {
               const games = fdrRow?.gws[i] ?? [];
               return (
                 <div key={g} class="flex flex-1 flex-col items-center gap-1">
                   <span class="text-xs font-semibold ltr">{r1(xp[i] ?? 0)}</span>
-                  <div class="w-full rounded-t-md bg-brand/70" style={{ height: `${Math.max(4, ((xp[i] ?? 0) / maxXp) * 90)}px` }} />
+                  <div class={`w-full rounded-md ${i === 0 ? 'bg-brand' : 'bg-brand/45'}`} style={{ height: `${Math.max(4, ((xp[i] ?? 0) / maxXp) * 90)}px` }} />
                   <span class="text-[12px] text-mute">ج{g}</span>
                   <div class="flex w-full flex-col gap-[2px]">
                     {games.length === 0 ? (
                       <span class="rounded border border-dashed border-line text-center text-[12px] text-mute">-</span>
                     ) : (
                       games.map((x, j) => (
-                        <span key={j} class="rounded text-center text-[12px] ltr" style={{ background: LEVEL_BG[level(x.xgFor, qAtt)] }}>
+                        <span key={j} class="ltr rounded text-center text-[12px] font-semibold" style={{ background: LEVEL_BG[level(x.xgFor, qAtt)] }}>
                           {x.home ? a.team(x.opp) : a.team(x.opp).toLowerCase()}
                         </span>
                       ))
@@ -117,23 +129,23 @@ export function Player() {
               );
             })}
           </div>
-          <p class="mt-3 text-xs text-mute">
-            المجموع {r1(sum(xp))} نقطة في {gws.length} جولات
-            {pStart !== undefined && <> · احتمال يبدأ الجولة الجاية {Math.round(pStart * 100)}%</>}
+          <div class="mt-3 space-y-1 border-t border-line pt-3 text-xs text-mute">
             {a.result?.range?.[id] && (
-              <>
-                {' · الجولة الجاية '}
-                <Range r={a.result.range[id]} label={rangeLabel} />
-              </>
+              <p class="flex items-center gap-1.5">
+                الجولة الجاية: <Range r={a.result.range[id]} label={rangeLabel} />
+              </p>
             )}
-            {row.epNext(r) > 0 && <> · توقع FPL الرسمي للجاية {r1(row.epNext(r))}</>}
-          </p>
+            {row.epNext(r) > 0 && <p>توقع FPL الرسمي للجاية {r1(row.epNext(r))}</p>}
+          </div>
+          <Help label="الألوان معناها إيه؟">
+            <p>لون الخصم = سهولة الماتش للهجوم: أخضر سهل، وأحمر صعب. الحروف الكبيرة = في ملعبه، والصغيرة = برّه.</p>
+          </Help>
         </Card>
       )}
 
       {s && (
         <Card title="الموسم">
-          <div class="grid grid-cols-4 gap-2">
+          <Stats cols={4}>
             <Stat label="نقط" value={row.points(r!)} />
             <Stat label="لكل ماتش" value={s.ppg.toFixed(1)} />
             <Stat label="دقايق" value={s.minutes} hint={`${s.starts} أساسي`} />
@@ -146,38 +158,39 @@ export function Player() {
             <Stat label="بلنتيات" value={s.penOrder ? `#${s.penOrder}` : '-'} />
             <Stat label="كورنرات" value={s.cornerOrder ? `#${s.cornerOrder}` : '-'} />
             <Stat label="الفورمة" value={row.form(r!).toFixed(1)} />
-          </div>
+          </Stats>
         </Card>
       )}
 
       {s && r && (
         <Card title="السعر والسوق">
-          <div class="grid grid-cols-3 gap-2">
+          <Stats cols={3}>
             <Stat label="من أول الموسم" value={`${s.costChangeStart >= 0 ? '+' : ''}${price(s.costChangeStart)}`} />
             <Stat label="داخلين الجولة دي" value={s.transfersIn.toLocaleString('en-US')} />
             <Stat label="خارجين الجولة دي" value={s.transfersOut.toLocaleString('en-US')} />
-          </div>
-          <p class="mt-3 text-sm">
+          </Stats>
+          <p class={`mt-3 flex items-center gap-2 text-sm font-semibold ${s.pricePct >= 70 ? 'text-brand' : s.pricePct <= -70 ? 'text-bad' : 'text-mute'}`}>
+            <Icon name={s.pricePct >= 70 ? 'trendUp' : s.pricePct <= -70 ? 'trendDown' : 'minus'} class="h-5 w-5" />
             {s.pricePct >= 100
-              ? '📈 غالبًا هيغلى الليلة'
+              ? 'غالبًا هيغلى الليلة'
               : s.pricePct <= -100
-                ? '📉 غالبًا هيرخص الليلة'
+                ? 'غالبًا هيرخص الليلة'
                 : s.pricePct >= 70
-                  ? `📈 قرّب يغلى (${s.pricePct}%)`
+                  ? `قرّب يغلى (${s.pricePct}%)`
                   : s.pricePct <= -70
-                    ? `📉 قرّب يرخص (${Math.abs(s.pricePct)}%)`
+                    ? `قرّب يرخص (${Math.abs(s.pricePct)}%)`
                     : `السعر ثابت الليلة غالبًا (${s.pricePct}%)`}
           </p>
         </Card>
       )}
 
-      <Card title="آخر الجولات">
-        {err && <ErrorBox>{err}</ErrorBox>}
-        {!sum6 && !err && <Skeleton h="h-32" />}
+      <Card title="آخر الجولات" flush>
+        {err && <div class="px-4 pb-4"><ErrorBox>{err}</ErrorBox></div>}
+        {!sum6 && !err && <div class="px-4 pb-4"><Skeleton h="h-32" /></div>}
         {sum6 && (
           <table class="w-full text-center text-sm">
-            <thead class="text-xs text-mute">
-              <tr>
+            <thead class="border-t border-line bg-card2/60 text-xs text-mute">
+              <tr class="[&>th]:py-2 [&>th]:font-semibold">
                 <th class="font-normal">الجولة</th>
                 <th class="font-normal">ضد</th>
                 <th class="font-normal">دقايق</th>
@@ -188,21 +201,23 @@ export function Player() {
             </thead>
             <tbody>
               {last.map((h, i) => (
-                <tr key={i} class="border-t border-line">
-                  <td class="py-1.5">{h.round}</td>
+                <tr key={i} class="border-t border-line [&>td]:py-2.5">
+                  <td class="font-semibold text-mute">{h.round}</td>
                   <td class="ltr">{h.was_home ? a.team(h.opponent_team) : a.team(h.opponent_team).toLowerCase()}</td>
                   <td>{h.minutes}</td>
                   <td class="ltr">
                     {h.goals_scored}/{h.assists}
                   </td>
                   <td>{r1(Number(h.expected_goals) + Number(h.expected_assists))}</td>
-                  <td class="font-semibold">{h.total_points}</td>
+                  <td>
+                    <span class={`inline-block min-w-8 rounded-lg px-1.5 font-bold ${h.total_points >= 6 ? 'bg-brand/15 text-brand' : h.total_points <= 1 ? 'text-mute' : ''}`}>{h.total_points}</span>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </Card>
-    </main>
+    </Page>
   );
 }

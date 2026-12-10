@@ -38,7 +38,7 @@ export type BrainRequest =
   | { type: 'sandbox'; squad: number[]; hits: number }
   | { type: 'swapOptions'; squad: number[]; out: number; budget: number; pin: number | null; query: string };
 
-/** التجربة على الملعب ("تقييمي"، D57): تقييم التشكيلة وتشكيلتها في الجولة الجاية. ready=false: التقييم لسه متحسبش */
+/** التجربة على الملعب ("تقييمي"، D58): تقييم التشكيلة وتشكيلتها في الجولة الجاية. ready=false: التقييم لسه متحسبش */
 export interface SandboxResult {
   ready: boolean;
   score: SquadScore | null;

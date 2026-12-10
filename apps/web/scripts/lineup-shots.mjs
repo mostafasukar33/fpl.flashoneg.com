@@ -1,4 +1,4 @@
-// تشكيلتي (D59): في الخطة زرار "تشكيلتي / المقترح"، و"تقييمي" بيرسم أماكنك الحقيقية. صور (فاتح وغامق) وتجربة في Chromium على البيانات الحقيقية.
+// تشكيلتي (D60): في الخطة زرار "تشكيلتي / المقترح"، و"تقييمي" بيرسم أماكنك الحقيقية. صور (فاتح وغامق) وتجربة في Chromium على البيانات الحقيقية.
 // التشغيل: NODE_USE_ENV_PROXY=1 TOKEN=<توكن جهاز تجربة> LOCAL=apps/worker/public node apps/web/scripts/lineup-shots.mjs
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, existsSync } from 'node:fs';

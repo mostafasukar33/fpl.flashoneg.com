@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { CHIP_AR, type LedgerEntry, type LedgerMove, type LedgerSummary } from '@fpl/core';
 import { cachedGet } from '../api';
 import { navigate } from '../router';
-import { Card, ErrorBox, Name, Note, Skeleton, Updated } from '../ui';
+import { Badge, Card, CapBadge, Empty, ErrorBox, Help, Icon, Name, Note, Page, PageHeader, Row, IconTile, Skeleton, Stat, Stats, SubHead, Updated } from '../ui';
 
 export interface LedgerView {
   pending?: boolean;
@@ -11,7 +11,7 @@ export interface LedgerView {
   summary?: LedgerSummary;
 }
 
-const sign = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+const sign = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 /** رقم بعلامة (+/-) من غير ما الاتجاه العربي يقلبه */
 const Signed = (p: { n: number; class?: string }) => <bdi class={`ltr ${p.class ?? ''}`}>{sign(p.n)}</bdi>;
 
@@ -22,27 +22,47 @@ export function verdict(delta: number): { text: string; cls: string } {
   return { text: 'قراراتك والخطة جابوا نفس النقط', cls: 'text-ink' };
 }
 
-function Moves(p: { title: string; moves: LedgerMove[]; hits: number; done: boolean }) {
-  if (!p.moves.length) return <p class="text-sm text-mute">{p.title}: من غير تبديلات</p>;
+function Verdict(p: { delta: number; big?: boolean }) {
+  const v = verdict(p.delta);
+  const icon = p.delta > 0 ? 'alert' : p.delta < 0 ? 'trendUp' : 'check';
   return (
-    <div class="text-sm">
-      <p class="text-mute">
-        {p.title}
-        {p.hits ? <> (خصم <bdi class="ltr">-{p.hits}</bdi>)</> : ''}:
-      </p>
-      <ul class="mt-1 space-y-1">
-        {p.moves.map((m) => (
-          <li key={`${m.out}-${m.in}`} class="flex items-center justify-between gap-2">
-            <span>
-              <Name>{m.outName ?? `#${m.out}`}</Name> ← <Name>{m.inName ?? `#${m.in}`}</Name>
-            </span>
-            {p.done && (
-              <span class="shrink-0 text-mute">
-                {m.inPts} بدل {m.outPts} (<Signed n={m.inPts - m.outPts} class={m.inPts - m.outPts >= 0 ? 'text-brand' : 'text-bad'} />)
+    <p class={`flex items-start gap-2 font-bold ${p.big ? 'text-lg leading-snug' : 'text-sm'} ${v.cls}`}>
+      <Icon name={icon} class={`shrink-0 ${p.big ? 'mt-1 h-5 w-5' : 'mt-0.5 h-4 w-4'}`} stroke={2.2} />
+      <span>{v.text}</span>
+    </p>
+  );
+}
+
+function Moves(p: { title: string; moves: LedgerMove[]; hits: number; done: boolean }) {
+  if (!p.moves.length)
+    return (
+      <SubHead>
+        {p.title}: <span class="font-normal">من غير تبديلات</span>
+      </SubHead>
+    );
+  return (
+    <div>
+      <SubHead end={p.hits ? <Badge tone="bad">خصم <bdi class="ltr">−{p.hits}</bdi></Badge> : undefined}>{p.title}</SubHead>
+      <ul class="mt-1.5 divide-y divide-line rounded-xl border border-line">
+        {p.moves.map((m) => {
+          const d = m.inPts - m.outPts;
+          return (
+            <li key={`${m.out}-${m.in}`} class="flex min-h-11 items-center gap-2 px-3 py-2 text-sm">
+              <span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5">
+                <span class="text-mute">
+                  <Name>{m.outName ?? `#${m.out}`}</Name>
+                  {p.done && <span class="text-faint"> ({m.outPts})</span>}
+                </span>
+                <Icon name="chev" class="h-3.5 w-3.5 text-faint" stroke={2.4} />
+                <span class="font-semibold">
+                  <Name>{m.inName ?? `#${m.in}`}</Name>
+                  {p.done && <span class="font-normal text-mute"> ({m.inPts})</span>}
+                </span>
               </span>
-            )}
-          </li>
-        ))}
+              {p.done && <Signed n={d} class={`shrink-0 font-bold ${d > 0 ? 'text-brand' : d < 0 ? 'text-bad' : 'text-mute'}`} />}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -54,62 +74,98 @@ const SKIP_AR: Record<string, string> = {
   no_prev: 'تشكيلتك قبل الديدلاين مش محفوظة، فالتبديلات مش بتتقارن',
 };
 
+const chipName = (c: string | null | undefined) => (c ? CHIP_AR[c] ?? c : 'من غير شيب');
+
 function GwCard(p: { e: LedgerEntry }) {
   const e = p.e;
   const done = e.status === 'done';
   const c = e.captain;
-  const v = e.delta !== null ? verdict(e.delta) : null;
+  const t = e.transfers;
+  const sameMoves = !(t.followedCount < t.planned.length || t.mine.length > t.followedCount);
   return (
-    <Card title={`الجولة ${e.gw}`} action={<span class="text-xs text-mute">{e.followed ? '✅ مشيت على الخطة' : 'خطة ' + (e.source === 'device' ? 'الموبايل' : 'السيرفر')}</span>}>
-      {done ? (
-        <div class="mb-3 grid grid-cols-2 gap-2 text-center">
-          <div class="rounded-xl bg-card2 py-2">
-            <p class="text-xs text-mute">نقطك</p>
-            <p class="text-xl font-bold">{e.actual}</p>
-          </div>
-          <div class="rounded-xl bg-card2 py-2">
-            <p class="text-xs text-mute">الخطة (تقريبي)</p>
-            <p class="text-xl font-bold">{e.planPoints}</p>
-          </div>
-        </div>
-      ) : (
-        <Note>الديدلاين عدّى. الأرقام هتطلع بعد ما الجولة تخلص والنقط تتأكد.</Note>
-      )}
-      {v && <p class={`mb-3 text-sm font-semibold ${v.cls}`}>{v.text}</p>}
-
-      <div class="space-y-3">
-        <div class="text-sm">
-          <p>
-            🧢 اقترحنا <Name>{c.plannedName ?? `#${c.planned}`}</Name>
-            {c.plannedPts !== null && <span class="text-mute"> ({c.plannedPts})</span>}
-            {c.followed ? ' · وانت مشيت عليه ✅' : ''}
-          </p>
-          {!c.followed && c.actual !== null && (
-            <p class="mt-1">
-              وانت اخترت <Name>{c.actualName ?? '#' + c.actual}</Name>
-              {c.actualPts !== null && <span class="text-mute"> ({c.actualPts})</span>}
-              {c.delta !== null && c.delta !== 0 && <span class={c.delta > 0 ? 'text-warn' : 'text-brand'}> · فرق الكابتن <Signed n={c.delta} /></span>}
-            </p>
-          )}
-          {c.plannedEffective !== c.planned && <p class="mt-1 text-xs text-mute">الكابتن المقترح ملعبش، فالنايب اتحسب مكانه.</p>}
-        </div>
-
-        <Moves title="التبديلات المقترحة" moves={e.transfers.planned} hits={e.transfers.plannedHits * 4} done={done} />
-        {e.transfers.followedCount < e.transfers.planned.length || e.transfers.mine.length > e.transfers.followedCount ? (
-          <Moves title="تبديلاتك" moves={e.transfers.mine} hits={e.transfers.myHitsCost} done={done} />
+    <Card
+      title={`الجولة ${e.gw}`}
+      action={
+        e.followed ? (
+          <Badge tone="brand">
+            <Icon name="check" class="h-3.5 w-3.5" stroke={2.6} />
+            مشيت على الخطة
+          </Badge>
         ) : (
-          e.transfers.planned.length > 0 && <p class="text-sm text-brand">نفّذت التبديلات المقترحة ✅</p>
+          <Badge>خطة {e.source === 'device' ? 'الموبايل' : 'السيرفر'}</Badge>
+        )
+      }
+    >
+      <div class="space-y-3">
+        {done ? (
+          <Stats cols={2}>
+            <Stat label="نقطك" value={e.actual} big center />
+            <Stat label="الخطة (تقريبي)" value={e.planPoints} big center />
+          </Stats>
+        ) : (
+          <Note>الديدلاين عدّى. الأرقام هتطلع بعد ما الجولة تخلص والنقط تتأكد.</Note>
         )}
-        {e.transfers.skipReason && <p class="text-xs text-mute">{SKIP_AR[e.transfers.skipReason]}</p>}
-        {done && e.transfers.delta !== null && e.transfers.delta !== 0 && (
-          <p class="text-sm">
-            فرق التبديلات: <b class={e.transfers.delta > 0 ? 'text-warn' : 'text-brand'}><Signed n={e.transfers.delta} /></b>
-          </p>
+        {e.delta !== null && <Verdict delta={e.delta} />}
+
+        <div class="rounded-xl border border-line">
+          <Row
+            class="min-h-12 px-3"
+            icon={<CapBadge v="C" />}
+            title={
+              <>
+                اقترحنا <b><Name>{c.plannedName ?? `#${c.planned}`}</Name></b>
+                {c.plannedPts !== null && <span class="text-mute"> ({c.plannedPts})</span>}
+              </>
+            }
+            sub={c.plannedEffective !== c.planned ? 'الكابتن المقترح ملعبش، فالنايب اتحسب مكانه.' : undefined}
+            end={
+              c.followed ? (
+                <Badge tone="brand">
+                  <Icon name="check" class="h-3.5 w-3.5" stroke={2.6} />
+                  مشيت عليه
+                </Badge>
+              ) : undefined
+            }
+          />
+          {!c.followed && c.actual !== null && (
+            <Row
+              class="min-h-12 border-t border-line px-3"
+              icon={<span class="grid h-5 w-5 place-items-center rounded-full bg-card2 text-[11px] font-bold text-mute">C</span>}
+              title={
+                <>
+                  وانت اخترت <b><Name>{c.actualName ?? '#' + c.actual}</Name></b>
+                  {c.actualPts !== null && <span class="text-mute"> ({c.actualPts})</span>}
+                </>
+              }
+              end={c.delta !== null && c.delta !== 0 ? <Signed n={c.delta} class={`font-bold ${c.delta > 0 ? 'text-warn' : 'text-brand'}`} /> : undefined}
+            />
+          )}
+        </div>
+
+        <Moves title="التبديلات المقترحة" moves={t.planned} hits={t.plannedHits * 4} done={done} />
+        {!sameMoves ? (
+          <Moves title="تبديلاتك" moves={t.mine} hits={t.myHitsCost} done={done} />
+        ) : (
+          t.planned.length > 0 && (
+            <p class="flex items-center gap-1.5 text-sm font-semibold text-brand">
+              <Icon name="check" class="h-4 w-4" stroke={2.4} />
+              نفّذت التبديلات المقترحة
+            </p>
+          )
+        )}
+        {t.skipReason && <Note>{SKIP_AR[t.skipReason]}</Note>}
+        {done && t.delta !== null && t.delta !== 0 && (
+          <div class="flex items-center justify-between rounded-xl bg-card2 px-3 py-2 text-sm">
+            <span class="text-mute">فرق التبديلات</span>
+            <Signed n={t.delta} class={`font-bold ${t.delta > 0 ? 'text-warn' : 'text-brand'}`} />
+          </div>
         )}
         {(e.chip.planned || e.chip.actual) && (
-          <p class="text-sm">
-            الشيب: اقترحنا {e.chip.planned ? CHIP_AR[e.chip.planned] ?? e.chip.planned : 'من غير شيب'} · انت {e.chip.actual ? CHIP_AR[e.chip.actual] ?? e.chip.actual : 'من غير شيب'}
-          </p>
+          <div class="flex flex-wrap items-center gap-1.5 text-sm">
+            <span class="text-mute">الشيب:</span>
+            <Badge tone="cyan">اقترحنا {chipName(e.chip.planned)}</Badge>
+            <Badge tone={e.chip.planned === e.chip.actual ? 'brand' : 'mute'}>انت {chipName(e.chip.actual)}</Badge>
+          </div>
         )}
       </div>
     </Card>
@@ -118,21 +174,21 @@ function GwCard(p: { e: LedgerEntry }) {
 
 export function SummaryBox(p: { s: LedgerSummary }) {
   const s = p.s;
-  const v = verdict(s.delta);
   return (
-    <div class="space-y-2">
-      <p class={`text-lg font-bold ${v.cls}`}>{v.text}</p>
-      <ul class="space-y-1 text-sm">
-        <li>
-          من الكابتن: <b><Signed n={s.captainDelta} /></b> · من التبديلات: <b><Signed n={s.transfersDelta} /></b>
-        </li>
-        <li>
-          اللي نفّذته من تبديلاتنا كسّبك: <b class={s.followedGain >= 0 ? 'text-brand' : 'text-bad'}><Signed n={s.followedGain} /></b> نقطة
-        </li>
-        <li class="text-mute">
-          {s.gws} جولة: الخطة أحسن في {s.planBetter}، وانت أحسن في {s.youBetter}، ونفس النقط في {s.same}. مشيت على الخطة بالكامل في {s.followedGws}.
-        </li>
-      </ul>
+    <div class="space-y-3">
+      <Verdict delta={s.delta} big />
+      <Stats cols={3}>
+        <Stat label="من الكابتن" value={<Signed n={s.captainDelta} />} center />
+        <Stat label="من التبديلات" value={<Signed n={s.transfersDelta} />} center />
+        <Stat label="تبديلاتنا كسّبتك" value={<Signed n={s.followedGain} class={s.followedGain >= 0 ? 'text-brand' : 'text-bad'} />} center />
+      </Stats>
+      <div class="flex flex-wrap gap-1.5">
+        <Badge>{s.gws} جولة</Badge>
+        <Badge tone="warn">الخطة أحسن في {s.planBetter}</Badge>
+        <Badge tone="brand">انت أحسن في {s.youBetter}</Badge>
+        {s.same > 0 && <Badge>نفس النقط في {s.same}</Badge>}
+        <Badge tone="cyan">مشيت عليها بالكامل في {s.followedGws}</Badge>
+      </div>
     </div>
   );
 }
@@ -152,30 +208,31 @@ export function Ledger() {
 
   const entries = data?.entries ?? [];
   return (
-    <main class="pt-safe space-y-3 px-4 pb-4">
-      <h1 class="mt-2 text-lg font-bold">سجل القرارات</h1>
-      <Note>
-        كل جولة: الأبلكيشن اقترح إيه، وانت عملت إيه، وكل واحد جاب كام. حسبة التبديلات تقريبية: بتفترض إن اللاعب اللي اشتريته لعب مكان اللي بعته.
-      </Note>
+    <Page>
+      <PageHeader title="سجل القرارات" sub="اقتراحاتنا قدام اللي عملته كل جولة" back />
       {err && <ErrorBox>{err}</ErrorBox>}
       {!data && !err && <Skeleton h="h-48" />}
       {data && (data.pending || !entries.length) && (
-        <Card title="لسه مفيش جولات">
-          <p class="text-sm text-mute">أول جولة هتتسجل هي اللي جاية، بعد ما الديدلاين بتاعها يعدّي. والأرقام بتطلع بعد ما الجولة تخلص والنقط تتأكد.</p>
+        <Card>
+          <Empty icon="book" title="لسه مفيش جولات" sub="أول جولة هتتسجل هي اللي جاية، بعد ما الديدلاين بتاعها يعدّي. والأرقام بتطلع بعد ما الجولة تخلص والنقط تتأكد." />
         </Card>
       )}
       {data?.summary && data.summary.gws > 0 && (
         <Card title="الموسم لحد دلوقتي">
           <SummaryBox s={data.summary} />
+          <Help label="بنحسبها إزاي؟">
+            <p>كل جولة: الأبلكيشن اقترح إيه، وانت عملت إيه، وكل واحد جاب كام.</p>
+            <p>حسبة التبديلات تقريبية: بتفترض إن اللاعب اللي اشتريته لعب مكان اللي بعته.</p>
+          </Help>
         </Card>
       )}
       {entries.map((e) => (
         <GwCard key={e.gw} e={e} />
       ))}
-      <button class="min-h-11 w-full rounded-xl border border-line bg-card text-sm text-brand" onClick={() => navigate('/model')}>
-        توقعاتنا قدام توقعات FPL الرسمية ←
-      </button>
+      <Card flush>
+        <Row icon={<IconTile icon="target" tone="cyan" />} title="توقعاتنا قدام توقعات FPL الرسمية" sub="الموديل دقيق قد إيه؟" chevron onClick={() => navigate('/model')} />
+      </Card>
       {at && <Updated at={at.at} offline={at.offline} />}
-    </main>
+    </Page>
   );
 }

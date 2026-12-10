@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { money, ratingBand, type Move, type PlanPlayer, type Position, type SquadScore } from '@fpl/core';
+import { type Move, type PlanPlayer, type Position, type SquadScore } from '@fpl/core';
 import { manual, rateSquads, sendPlan, usePlan, useRating } from '../brain';
 import { navigate } from '../router';
 import type { ManualResult } from '../brainTypes';
 import { RecordButton, RecordedBanner } from '../recorded';
-import { Btn, Card, ErrorBox, Name, Note, Skeleton } from '../ui';
+import { Badge, Btn, CapBadge, Card, CardLink, ErrorBox, Help, Icon, IconBtn, Name, Note, Page, PageHeader, Money, ScoreRing, ScrollRow, Skeleton, Stat, Stats, SubHead, TeamTag } from '../ui';
 
 const POS_ORDER: Position[] = ['GKP', 'DEF', 'MID', 'FWD'];
 const POS_LABEL: Record<Position, string> = { GKP: 'حراسة', DEF: 'دفاع', MID: 'وسط', FWD: 'هجوم' };
@@ -113,10 +113,10 @@ export function Planner() {
 
   if (!r || !team || !state)
     return (
-      <main class="pt-safe space-y-3 px-4">
-        <h1 class="mt-2 text-lg font-bold">المخطط</h1>
+      <Page>
+        <PageHeader title="المخطط" back="/plan" />
         {st.error && st.error !== 'pending' ? <ErrorBox>{st.error}</ErrorBox> : st.error === 'pending' ? <Note>الموديل بيتجهز لأول مرة. جرّب كمان كام دقيقة.</Note> : <Skeleton h="h-64" />}
-      </main>
+      </Page>
     );
 
   const lineup = res?.perGw[g]?.lineup;
@@ -154,16 +154,14 @@ export function Planner() {
       nextPoints: Math.round(lu.points * 10) / 10,
       chips: [],
     });
-    setMsg(ok ? 'تمام: تذكير الديدلاين هيمشي على الخطة دي ✓' : 'مش قادر أبعتها دلوقتي');
+    setMsg(ok ? 'تمام: تذكير الديدلاين هيمشي على الخطة دي' : 'مش قادر أبعتها دلوقتي');
   }
 
   const diff = res ? res.total - res.baseline : 0;
+  const sgn = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${x1(Math.abs(n))}`;
   return (
-    <main class="pt-safe space-y-3 px-4">
-      <header class="mt-2">
-        <h1 class="text-lg font-bold">المخطط</h1>
-        <p class="text-xs text-mute">جرّب تبديلات وشوف أثرها على الـ 6 جولات فورًا</p>
-      </header>
+    <Page>
+      <PageHeader title="المخطط" sub="جرّب تبديلات وشوف أثرها على الـ 6 جولات" back="/plan" />
 
       <RecordedBanner
         recorded={st.recorded}
@@ -173,227 +171,268 @@ export function Planner() {
         }}
       />
 
-      <div class="flex gap-1.5 overflow-x-auto pb-1">
-        {r.gws.map((gw, k) => (
-          <button
-            key={gw}
-            onClick={() => {
-              setG(k);
-              setPicking(null);
-            }}
-            class={`min-h-11 min-w-14 shrink-0 rounded-xl border px-2 text-sm ${k === g ? 'border-brand bg-brand/15 text-brand' : 'border-line bg-card'}`}
-          >
-            ج{gw}
-            {(moves[k]?.length ?? 0) > 0 && <span class="ms-1 text-xs">({moves[k]!.length})</span>}
-          </button>
-        ))}
-      </div>
+      <ScrollRow>
+        {r.gws.map((gw, k) => {
+          const on = k === g;
+          const n = moves[k]?.length ?? 0;
+          return (
+            <button
+              key={gw}
+              type="button"
+              aria-pressed={on}
+              onClick={() => {
+                setG(k);
+                setPicking(null);
+              }}
+              class={`press relative min-h-11 min-w-14 shrink-0 rounded-full border px-3.5 text-sm font-semibold ${on ? 'border-ink bg-ink text-bg' : 'border-line bg-card text-ink'}`}
+            >
+              ج{gw}
+              {n > 0 && <span class="absolute -top-1 -end-1 grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1 text-[11px] font-bold text-onbrand">{n}</span>}
+            </button>
+          );
+        })}
+      </ScrollRow>
 
       <Card>
-        {res && !res.valid && <ErrorBox>{res.error}</ErrorBox>}
-        <div class="grid grid-cols-3 gap-2 text-center">
-          <div>
-            <div class="text-xs text-mute">خطتك</div>
-            <div class="text-lg font-bold">{res ? x1(res.total) : '-'}</div>
-          </div>
-          <div>
-            <div class="text-xs text-mute">من غير تبديلات</div>
-            <div class="text-lg font-bold">{res ? x1(res.baseline) : '-'}</div>
-          </div>
-          <div>
-            <div class="text-xs text-mute">الفرق</div>
-            <div class={`text-lg font-bold ${diff > 0 ? 'text-brand' : diff < 0 ? 'text-bad' : ''}`}>{res ? `${diff >= 0 ? '+' : ''}${x1(diff)}` : '-'}</div>
-          </div>
-        </div>
+        {res && !res.valid && <div class="mb-3"><ErrorBox>{res.error}</ErrorBox></div>}
+        <Stats cols={3}>
+          <Stat label="خطتك" value={res ? x1(res.total) : '-'} center />
+          <Stat label="من غير تبديلات" value={res ? x1(res.baseline) : '-'} center />
+          <Stat label="الفرق" value={res ? <bdi class={`ltr ${diff > 0 ? 'text-brand' : diff < 0 ? 'text-bad' : ''}`}>{sgn(diff)}</bdi> : '-'} center />
+        </Stats>
         {res?.perGw.length ? (
-          <p class="mt-2 text-center text-xs text-mute">
-            {res.perGw.map((x) => `ج${x.gw}: ${x1(x.points)}${x.hits ? ` (-${x.hits * 4})` : ''}`).join(' · ')}
-          </p>
+          <div class="mt-3 grid grid-cols-6 gap-1 text-center">
+            {res.perGw.map((x, k) => (
+              <div key={x.gw} class={`rounded-lg py-1 ${k === g ? 'bg-brand/12 ring-1 ring-brand/30' : 'bg-card2'}`}>
+                <div class="text-[11px] text-mute">ج{x.gw}</div>
+                <div class="text-[13px] font-bold">{x1(x.points)}</div>
+                {x.hits > 0 && <div class="ltr text-[11px] font-semibold text-bad">−{x.hits * 4}</div>}
+              </div>
+            ))}
+          </div>
         ) : null}
-        <p class="mt-1 text-center text-xs text-mute">البنك في الجولة {r.gws[g]}: {money(state.bank)} · التبديلات المجانية دلوقتي: {r.ft}</p>
+        <div class="mt-3 flex flex-wrap gap-1.5">
+          <Badge>
+            <Icon name="wallet" class="h-3.5 w-3.5" />
+            البنك في ج{r.gws[g]}: <Money v={state.bank} />
+          </Badge>
+          <Badge>
+            <Icon name="swap" class="h-3.5 w-3.5" />
+            مجانية دلوقتي: {r.ft}
+          </Badge>
+        </div>
       </Card>
 
       <RatingBox score={score} ready={ready} error={rt.error} hits={hitsG} moved={(moves[g]?.length ?? 0) > 0} from={r.gws[g]!} to={r.gws[r.gws.length - 1]!} />
 
       {(moves[g]?.length ?? 0) > 0 && (
-        <Card title={`تبديلات الجولة ${r.gws[g]}`}>
-          <ul class="divide-y divide-line">
+        <Card title={`تبديلات الجولة ${r.gws[g]}`} flush>
+          <ul class="divide-y divide-line border-t border-line">
             {moves[g]!.map((m, i) => (
-              <li key={i} class="flex items-center justify-between gap-2 py-2">
-                <span class="min-w-0 text-sm">
-                  <span class="text-brand"><Name>{pm.get(m.in)?.name ?? ''}</Name></span> مكان <span class="text-bad"><Name>{pm.get(m.out)?.name ?? ''}</Name></span>
+              <li key={i} class="flex min-h-14 items-center gap-3 px-4 py-2">
+                <span class="min-w-0 flex-1 space-y-1 text-sm">
+                  <span class="flex items-center gap-2">
+                    <span class="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-bad/15 text-bad">
+                      <Icon name="up" class="h-3 w-3" stroke={3} />
+                    </span>
+                    <span class="text-mute"><Name>{pm.get(m.out)?.name ?? ''}</Name></span>
+                  </span>
+                  <span class="flex items-center gap-2">
+                    <span class="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand/15 text-brand">
+                      <Icon name="dn" class="h-3 w-3" stroke={3} />
+                    </span>
+                    <span class="font-semibold"><Name>{pm.get(m.in)?.name ?? ''}</Name></span>
+                  </span>
                 </span>
-                <button aria-label="شيل التبديلة" class="grid h-11 w-11 place-items-center rounded-full text-mute" onClick={() => removeMove(g, i)}>
-                  ✕
-                </button>
+                <IconBtn icon="trash" label="شيل التبديلة" onClick={() => removeMove(g, i)} class="h-10 w-10 text-mute" />
               </li>
             ))}
           </ul>
           {g === 0 && (
-            <RecordButton
-              team={team}
-              moves={moves[0] ?? []}
-              onDone={() => {
-                setMoves((m) => [[], ...m.slice(1)]);
-                setForce((f) => f + 1);
-              }}
-            />
+            <div class="border-t border-line p-4">
+              <RecordButton
+                team={team}
+                moves={moves[0] ?? []}
+                onDone={() => {
+                  setMoves((m) => [[], ...m.slice(1)]);
+                  setForce((f) => f + 1);
+                }}
+              />
+            </div>
           )}
         </Card>
       )}
 
       {picking !== null && (
-        <Card id="picker" title={<span>بدّل <Name>{pm.get(picking)?.name ?? ''}</Name></span>} action={<button class="min-h-11 px-2 text-sm text-mute" onClick={() => setPicking(null)}>إلغاء</button>}>
-          <p class="mb-2 text-xs text-mute">جنب كل لاعب: تقييم فريقك لو دخل (والفرق)، و"ن" = فرق نقطه المتوقعة. مترتبين بالتقييم.</p>
-          <input
-            dir="auto"
-            placeholder="دوّر بالاسم (بالإنجليزي)"
-            value={q}
-            onInput={(e) => setQ((e.target as HTMLInputElement).value)}
-            class="mb-2 min-h-11 w-full rounded-xl border border-line bg-bg px-3 outline-none focus:border-brand"
-          />
-          <ul class="max-h-80 divide-y divide-line overflow-y-auto">
+        <Card
+          id="picker"
+          flush
+          title={
+            <span>
+              بدّل <Name>{pm.get(picking)?.name ?? ''}</Name> بمين؟
+            </span>
+          }
+          sub="مترتبين بتقييم فريقك لو دخل"
+          action={<IconBtn icon="x" label="إلغاء" onClick={() => setPicking(null)} class="h-10 w-10" />}
+        >
+          <div class="px-4 pb-3">
+            <div class="relative">
+              <Icon name="search" class="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-mute" />
+              <input
+                dir="auto"
+                type="search"
+                placeholder="دوّر بالاسم (بالإنجليزي)"
+                value={q}
+                onInput={(e) => setQ((e.target as HTMLInputElement).value)}
+                class="min-h-12 w-full rounded-xl border border-line bg-card2 ps-10 pe-3 text-base outline-none focus:border-brand"
+              />
+            </div>
+          </div>
+          <ul class="max-h-96 divide-y divide-line overflow-y-auto border-t border-line">
             {shown.map(({ p, d }) => {
               const cs = candScore.get(p.id);
               const dr = cs !== undefined && baseScore !== null ? cs - baseScore : null;
               return (
                 <li key={p.id}>
-                  <button class="flex min-h-11 w-full items-center justify-between gap-2 px-1 text-start text-sm" onClick={() => addMove(p.id)}>
-                    <span class="min-w-0">
-                      <Name>{p.name}</Name> <span class="text-xs text-mute">{teams[p.team]} · {money(p.price)}</span>
+                  <button type="button" class="row-press flex min-h-14 w-full items-center gap-3 px-4 py-2 text-start" onClick={() => addMove(p.id)}>
+                    <TeamTag class="w-11 shrink-0 text-center">{teams[p.team]}</TeamTag>
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate font-semibold"><Name>{p.name}</Name></span>
+                      <span class="block text-xs text-mute">
+                        <Money v={p.price} /> · نقط <bdi class={`ltr ${d > 0 ? 'text-brand' : d < 0 ? 'text-bad' : ''}`}>{sgn(d)}</bdi>
+                      </span>
                     </span>
-                    <span class="flex shrink-0 items-center gap-2">
-                      <span class="text-xs text-mute"><bdi dir="ltr">{d >= 0 ? '+' : ''}{x1(d)}</bdi> ن</span>
-                      {dr !== null ? (
-                        <span class={`min-w-16 rounded-lg px-2 py-0.5 text-center text-xs font-semibold ${dr > 0.05 ? 'bg-brand/15 text-brand' : dr < -0.05 ? 'bg-bad/10 text-bad' : 'bg-card2 text-mute'}`}>
-                          {Math.round(cs!)} <bdi dir="ltr">({dr >= 0 ? '+' : ''}{x1(dr)})</bdi>
-                        </span>
-                      ) : (
-                        <span class="min-w-16 text-center text-xs text-mute">…</span>
-                      )}
-                    </span>
+                    {dr !== null ? (
+                      <span class={`min-w-16 shrink-0 rounded-xl px-2 py-1 text-center ${dr > 0.05 ? 'bg-brand/12 text-brand' : dr < -0.05 ? 'bg-bad/10 text-bad' : 'bg-card2 text-mute'}`}>
+                        <span class="block text-sm font-bold leading-tight">{Math.round(cs!)}</span>
+                        <bdi class="ltr block text-[11px] leading-tight">{sgn(dr)}</bdi>
+                      </span>
+                    ) : (
+                      <span class="min-w-16 shrink-0 text-center text-xs text-faint">…</span>
+                    )}
                   </button>
                 </li>
               );
             })}
-            {!candidates.length && <li class="py-3 text-center text-sm text-mute">مفيش حد في الميزانية</li>}
+            {!candidates.length && <li class="py-4 text-center text-sm text-mute">مفيش حد في الميزانية</li>}
           </ul>
         </Card>
       )}
 
-      <Card title={`فريقك في الجولة ${r.gws[g]}`}>
-        {POS_ORDER.map((pos) => (
-          <div key={pos} class="mb-2">
-            <div class="mb-1 text-xs text-mute">{POS_LABEL[pos]}</div>
-            <ul class="divide-y divide-line rounded-xl border border-line">
-              {state.squad
-                .map((id) => pm.get(id)!)
-                .filter((p) => p && p.pos === pos)
-                .sort((a, b) => b.xp[g]! - a.xp[g]!)
-                .map((p) => (
-                  <li key={p.id} class={`flex min-h-11 items-center justify-between gap-2 px-3 ${inXi.has(p.id) ? '' : 'opacity-60'}`}>
-                    <span class="min-w-0 text-sm">
-                      {lineup?.captain === p.id && <span class="me-1 rounded bg-brand px-1 text-[12px] font-bold text-bg">C</span>}
-                      <Name>{p.name}</Name> <span class="text-xs text-mute">{teams[p.team]} · {money(state.sell.get(p.id) ?? p.price)}</span>
-                    </span>
-                    <span class="flex shrink-0 items-center gap-2">
-                      <span class="text-sm">{x1(p.xp[g] ?? 0)}</span>
-                      <button class="min-h-9 rounded-lg border border-line bg-card2 px-2 text-xs" onClick={() => setPicking(p.id)}>
+      <Card title={`فريقك في الجولة ${r.gws[g]}`} sub="الباهت = على البنش في الجولة دي" flush>
+        <div class="space-y-3 px-4 pb-4">
+          {POS_ORDER.map((pos) => (
+            <div key={pos}>
+              <SubHead class="mb-1.5">{POS_LABEL[pos]}</SubHead>
+              <ul class="divide-y divide-line rounded-xl border border-line">
+                {state.squad
+                  .map((id) => pm.get(id)!)
+                  .filter((p) => p && p.pos === pos)
+                  .sort((a, b) => b.xp[g]! - a.xp[g]!)
+                  .map((p) => (
+                    <li key={p.id} class={`flex min-h-12 items-center gap-2.5 px-3 py-1.5 ${picking === p.id ? 'bg-brand/8' : ''}`}>
+                      <span class={`flex min-w-0 flex-1 items-center gap-2 ${inXi.has(p.id) ? '' : 'opacity-50'}`}>
+                        {lineup?.captain === p.id && <CapBadge v="C" />}
+                        {lineup?.vice === p.id && <CapBadge v="V" />}
+                        <span class="min-w-0">
+                          <span class="block truncate text-sm font-semibold"><Name>{p.name}</Name></span>
+                          <span class="block text-xs text-mute">
+                            <bdi class="ltr">{teams[p.team]}</bdi> · <Money v={state.sell.get(p.id) ?? p.price} />
+                          </span>
+                        </span>
+                      </span>
+                      <span class={`w-9 shrink-0 text-center text-sm font-bold ${inXi.has(p.id) ? '' : 'text-mute'}`}>{x1(p.xp[g] ?? 0)}</span>
+                      <button
+                        type="button"
+                        onClick={() => setPicking(p.id)}
+                        class={`press inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold ${picking === p.id ? 'border-brand bg-brand text-onbrand' : 'border-line bg-card2 text-ink'}`}
+                      >
+                        <Icon name="swap" class="h-3.5 w-3.5" />
                         بدّل
                       </button>
-                    </span>
-                  </li>
-                ))}
-            </ul>
-          </div>
-        ))}
-        <p class="text-xs text-mute">الباهت = على البنش في الجولة دي.</p>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       </Card>
 
       <div class="grid grid-cols-2 gap-2">
-        <Btn kind="ghost" onClick={() => setMoves(r.gws.map(() => []))}>
+        <Btn kind="ghost" icon="trash" onClick={() => setMoves(r.gws.map(() => []))}>
           امسح الكل
         </Btn>
-        <Btn onClick={useAsPlan} disabled={!res?.valid}>
+        <Btn icon="check" onClick={useAsPlan} disabled={!res?.valid}>
           خلّي دي خطتي
         </Btn>
       </div>
-      {msg && <p class="text-center text-sm text-brand">{msg}</p>}
-    </main>
+      {msg && <Note kind={msg.startsWith('تمام') ? 'ok' : 'bad'}>{msg}</Note>}
+    </Page>
   );
 }
 
-const BAND_TEXT = { great: 'text-brand', good: 'text-brand2', ok: 'text-warn', poor: 'text-bad' } as const;
 const LINES: [Position, string][] = [['GKP', 'حراسة'], ['DEF', 'دفاع'], ['MID', 'وسط'], ['FWD', 'هجوم']];
 
 /** تقييم فريقك قبل تبديلات الجولة وبعدها: الرقم من 100، والفرق، وبعد الخصم، وكل خط كسب أو خسر كام */
 function RatingBox(p: { score: { before: SquadScore; after: SquadScore } | null; ready: boolean; error: string; hits: number; moved: boolean; from: number; to: number }) {
-  const title = (
-    <span>
-      تقييم فريقك <span class="text-xs font-normal text-mute">من 100</span>
-    </span>
-  );
-  const action = (
-    <button class="min-h-11 px-1 text-sm text-brand" onClick={() => navigate('/rating')}>
-      التفاصيل ←
-    </button>
-  );
+  const title = 'تقييم فريقك';
+  const action = <CardLink onClick={() => navigate('/rating')} />;
   if (!p.score)
     return (
-      <Card title={title} action={action}>
-        {p.error && p.error !== 'pending' ? <p class="text-sm text-bad">مش قادر أحسب التقييم: {p.error}</p> : <p class="text-sm text-mute">بحسب أحسن 15 بنفس فلوسك (أول مرة بس، كام ثانية)…</p>}
+      <Card title={title} sub="من 100" action={action}>
+        {p.error && p.error !== 'pending' ? <ErrorBox>مش قادر أحسب التقييم: {p.error}</ErrorBox> : <p class="text-sm text-mute">بحسب أحسن 15 بنفس فلوسك (أول مرة بس، كام ثانية)…</p>}
       </Card>
     );
   const { before: b, after: a } = p.score;
   const d = a.score - b.score;
-  const big = (n: number) => <span class={`text-3xl font-bold ${BAND_TEXT[ratingBand(n)]}`}>{Math.round(n)}</span>;
+  const sg = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${x1(Math.abs(n))}`;
   return (
-    <Card title={title} action={action}>
+    <Card title={title} sub="من 100" action={action}>
       {p.moved ? (
-        <div class="flex items-center justify-center gap-3">
+        <div class="flex items-center justify-center gap-4">
           <div class="text-center">
-            <div class="text-xs text-mute">قبل</div>
-            {big(b.score)}
+            <ScoreRing score={b.score} size={72} />
+            <div class="mt-1 text-xs text-mute">قبل</div>
           </div>
-          <span class="text-xl text-mute">←</span>
+          <Icon name="chev" class="h-5 w-5 text-faint" stroke={2.4} />
           <div class="text-center">
-            <div class="text-xs text-mute">بعد تبديلاتك</div>
-            {big(a.score)}
+            <ScoreRing score={a.score} size={72} />
+            <div class="mt-1 text-xs text-mute">بعد تبديلاتك</div>
           </div>
-          <span class={`rounded-xl px-2.5 py-1 text-lg font-bold ${d > 0.05 ? 'bg-brand/15 text-brand' : d < -0.05 ? 'bg-bad/10 text-bad' : 'bg-card2 text-mute'}`}>
-            <bdi dir="ltr">{`${d >= 0 ? '+' : ''}${x1(d)}`}</bdi>
+          <span class={`rounded-xl px-2.5 py-1 text-lg font-bold ${d > 0.05 ? 'bg-brand/12 text-brand' : d < -0.05 ? 'bg-bad/10 text-bad' : 'bg-card2 text-mute'}`}>
+            <bdi class="ltr">{sg(d)}</bdi>
           </span>
         </div>
       ) : (
-        <div class="flex items-center gap-3">
-          {big(a.score)}
+        <div class="flex items-center gap-4">
+          <ScoreRing score={a.score} size={72} />
           <p class="text-sm text-mute">دوس "بدّل" على أي لاعب، وهتشوف التقييم بيتغير إزاي قبل ما تأكد.</p>
         </div>
       )}
       {p.moved && p.hits > 0 && (
-        <p class={`mt-2 text-center text-sm ${a.net >= b.score ? 'text-brand' : 'text-bad'}`}>
-          بعد خصم الـ -{p.hits * 4}: {Math.round(a.net)} {a.net >= b.score ? '(لسه أحسن من قبل)' : '(الخصم أكبر من المكسب)'}
-        </p>
+        <Note kind={a.net >= b.score ? 'ok' : 'bad'} class="mt-3">
+          بعد خصم الـ <bdi class="ltr">−{p.hits * 4}</bdi>: <b>{Math.round(a.net)}</b> {a.net >= b.score ? '(لسه أحسن من قبل)' : '(الخصم أكبر من المكسب)'}
+        </Note>
       )}
       {p.moved && (
-        <div class="mt-3 grid grid-cols-4 gap-1.5 text-center">
+        <Stats cols={4} class="mt-3">
           {LINES.map(([pos, label]) => {
             const x = a.lines[pos] - b.lines[pos];
             return (
-              <div key={pos} class="rounded-xl bg-card2 py-1.5">
-                <div class="text-xs text-mute">{label}</div>
-                <div class={`text-sm font-semibold ${x > 0.05 ? 'text-brand' : x < -0.05 ? 'text-bad' : 'text-mute'}`}>
-                  <bdi dir="ltr">{Math.abs(x) < 0.05 ? '=' : `${x > 0 ? '+' : ''}${x1(x)}`}</bdi>
-                </div>
-              </div>
+              <Stat
+                key={pos}
+                label={label}
+                center
+                value={<bdi class={`ltr text-base ${x > 0.05 ? 'text-brand' : x < -0.05 ? 'text-bad' : 'text-mute'}`}>{Math.abs(x) < 0.05 ? '=' : sg(x)}</bdi>}
+              />
             );
           })}
-        </div>
+        </Stats>
       )}
-      <p class="mt-2 text-xs text-mute">
-        قدام أحسن 15 تقدر تجيبهم بنفس فلوسك، على الجولات ج{p.from}–ج{p.to}. وفرق الخطوط بالنقط المتوقعة في الـ 11 (بالكابتن).
-      </p>
+      <Help label="بنقارن بإيه؟">
+        <p>قدام أحسن 15 تقدر تجيبهم بنفس فلوسك، على الجولات ج{p.from}–ج{p.to}.</p>
+        <p>فرق الخطوط بالنقط المتوقعة في الـ 11 (بالكابتن).</p>
+      </Help>
     </Card>
   );
 }
-

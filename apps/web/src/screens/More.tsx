@@ -1,44 +1,71 @@
 import { navigate } from '../router';
 import { APP_VERSION } from '../version';
+import { Badge, IconTile, Page, PageHeader, Row, type IconName, type Tone } from '../ui';
 
-const ITEMS: { path: string; icon: string; label: string; hint: string }[] = [
-  { path: '/inbox', icon: '🔔', label: 'الإشعارات', hint: 'كل اللي وصلك، حتى لو الإشعار فاتك' },
-  { path: '/ledger', icon: '📒', label: 'سجل القرارات', hint: 'الأبلكيشن اقترح إيه وانت عملت إيه، وكل واحد جاب كام' },
-  { path: '/season', icon: '📈', label: 'موسمي', hint: 'ترتيبك ونقطك جولة بجولة، والكابتن، وتقويم الشيبس' },
-  { path: '/players', icon: '🔎', label: 'كل اللعيبة', hint: 'دوّر وفلتر ورتّب بتوقعنا، والديفرنشال، وقارن' },
-  { path: '/fdr', icon: '📅', label: 'صعوبة الماتشات', hint: 'من موديلنا: للهجوم وللدفاع، والدبل والبلانك' },
-  { path: '/prices', icon: '💷', label: 'الأسعار', hint: 'مين هيغلى ومين هيرخص الليلة، وأثره على فلوس بيعك' },
-  { path: '/planner', icon: '🧮', label: 'المخطط', hint: 'جرّب تبديلات بإيدك على 6 جولات' },
-  { path: '/model', icon: '🎯', label: 'دقة الموديل', hint: 'توقعنا كذا وحصل كذا، جولة بجولة' },
-  { path: '/settings', icon: '⚙️', label: 'الإعدادات', hint: 'الإشعارات، والدوريات، والمساعد، والفريق' },
-  { path: '/install', icon: '📲', label: 'التنزيل على الأيفون', hint: 'شرح بالصور، ولو الإشعارات مش واصلة' },
-  { path: '/status', icon: '🩺', label: 'حالة النظام', hint: 'آخر تشغيلة، وآخر إشعار، وFPL شغال ولا لأ' },
+interface Item {
+  path: string;
+  icon: IconName;
+  tone: Tone;
+  label: string;
+  hint: string;
+}
+
+/** المزيد: متقسمة مجموعات عشان العين تلاقي اللي عاوزاه بسرعة */
+const GROUPS: { title: string; items: Item[] }[] = [
+  {
+    title: 'فريقك',
+    items: [
+      { path: '/inbox', icon: 'bell', tone: 'bad', label: 'الإشعارات', hint: 'كل اللي وصلك، حتى لو الإشعار فاتك' },
+      { path: '/season', icon: 'chart', tone: 'brand', label: 'موسمي', hint: 'ترتيبك ونقطك جولة بجولة، والكابتن، والشيبس' },
+      { path: '/ledger', icon: 'book', tone: 'info', label: 'سجل القرارات', hint: 'الأبلكيشن اقترح إيه وانت عملت إيه، وكل واحد جاب كام' },
+    ],
+  },
+  {
+    title: 'التحليل',
+    items: [
+      { path: '/players', icon: 'search', tone: 'cyan', label: 'كل اللعيبة', hint: 'دوّر وفلتر ورتّب بتوقعنا، والديفرنشال، وقارن' },
+      { path: '/planner', icon: 'sliders', tone: 'brand', label: 'المخطط', hint: 'جرّب تبديلات بإيدك على 6 جولات' },
+      { path: '/fdr', icon: 'calendar', tone: 'info', label: 'صعوبة الماتشات', hint: 'للهجوم وللدفاع، والدبل والبلانك' },
+      { path: '/prices', icon: 'pound', tone: 'warn', label: 'الأسعار', hint: 'مين هيغلى ومين هيرخص الليلة' },
+      { path: '/model', icon: 'target', tone: 'cyan', label: 'دقة الموديل', hint: 'توقعنا كذا وحصل كذا، جولة بجولة' },
+    ],
+  },
+  {
+    title: 'الأبلكيشن',
+    items: [
+      { path: '/settings', icon: 'settings', tone: 'mute', label: 'الإعدادات', hint: 'الإشعارات، والدوريات، والمساعد، والشكل' },
+      { path: '/install', icon: 'phone', tone: 'mute', label: 'التنزيل على الأيفون', hint: 'شرح بالصور، ولو الإشعارات مش واصلة' },
+      { path: '/status', icon: 'server', tone: 'mute', label: 'حالة النظام', hint: 'آخر تشغيلة، وآخر إشعار، وFPL شغال ولا لأ' },
+    ],
+  },
 ];
 
 export function More(p: { unread: number }) {
   return (
-    <main class="pt-safe space-y-3 px-4">
-      <h1 class="mt-2 text-lg font-bold">المزيد</h1>
-      <ul class="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
-        {ITEMS.map((i) => (
-          <li key={i.path}>
-            <button class="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-start" onClick={() => navigate(i.path)}>
-              <span class="text-xl">{i.icon}</span>
-              <span class="min-w-0 flex-1">
-                <span class="block font-medium">
-                  {i.label}
-                  {i.path === '/inbox' && p.unread > 0 && <span class="ms-2 rounded-full bg-bad px-2 text-xs text-white">{p.unread}</span>}
-                </span>
-                <span class="block text-xs text-mute">{i.hint}</span>
-              </span>
-              <span class="text-mute">‹</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p class="text-center text-xs text-mute">
-        نسخة <span class="ltr">{APP_VERSION}</span>
+    <Page>
+      <PageHeader title="المزيد" />
+      {GROUPS.map((g) => (
+        <section key={g.title}>
+          <h2 class="mb-1.5 px-1 text-xs font-semibold text-mute">{g.title}</h2>
+          <ul class="card divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
+            {g.items.map((i) => (
+              <li key={i.path}>
+                <Row
+                  onClick={() => navigate(i.path)}
+                  icon={<IconTile icon={i.icon} tone={i.tone} />}
+                  title={<span class="font-semibold">{i.label}</span>}
+                  sub={i.hint}
+                  end={i.path === '/inbox' && p.unread > 0 ? <Badge tone="bad">{p.unread} جديد</Badge> : undefined}
+                  chevron
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p class="pt-2 text-center text-xs text-faint">
+        FPL Pro · نسخة <span class="ltr">{APP_VERSION}</span>
       </p>
-    </main>
+    </Page>
   );
 }

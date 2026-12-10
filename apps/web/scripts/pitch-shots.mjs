@@ -1,4 +1,4 @@
-// "تقييمي": التجربة على الملعب (D57). صور (فاتح وغامق) وتجربة الخطوات كلها في Chromium على البيانات الحقيقية.
+// "تقييمي": التجربة على الملعب (D58). صور (فاتح وغامق) وتجربة الخطوات كلها في Chromium على البيانات الحقيقية.
 // التشغيل: NODE_USE_ENV_PROXY=1 TOKEN=<توكن جهاز تجربة> LOCAL=apps/worker/public node apps/web/scripts/pitch-shots.mjs
 // LOCAL: الملفات المبنية من الجهاز، و/api بيروح للموقع (قبل النشر). من غير LOCAL: الموقع المنشور.
 import { createRequire } from 'node:module';
@@ -60,10 +60,10 @@ async function run(theme) {
   await page.waitForSelector('button[aria-label^="بدّل "]', { timeout: 120_000 });
   const openMs = Date.now() - t0;
   check(new URL(page.url()).pathname === '/rating', 'التبويب "تقييمي" بيفتح /rating');
-  check((await page.locator('nav a[href="/rating"]').getAttribute('class')).includes('text-brand'), 'التبويب منوّر');
+  check((await page.locator('nav a[href="/rating"]').getAttribute('aria-current')) === 'page', 'التبويب منوّر');
   const spots = await page.locator('button[aria-label^="بدّل "]').count();
   check(spots === 15, `الملعب فيه 15 لاعب (${spots})`);
-  const real = await page.locator('section').first().locator('.text-4xl').innerText();
+  const real = await page.locator('section').first().locator('.text-5xl').innerText();
   log.push(`التقييم الحقيقي ${real}، والملعب ظهر بعد ${openMs}ms`);
   // الصورة الأولى: الملعب من فوقه
   await pitchCard.evaluate((e) => e.scrollIntoView({ block: 'start' }));
@@ -142,7 +142,7 @@ async function run(theme) {
     const keys = await page.evaluate(() => Object.keys(localStorage));
     check(!keys.some((k) => k.startsWith('fpl.planner.')) && !keys.includes('fpl.recorded'), 'المخطط والتسجيل متلمسوش');
     check(keys.some((k) => k.startsWith('fpl.try.')), 'التجربة محفوظة على الموبايل لوحدها');
-    const realAfter = await page.locator('section').first().locator('.text-4xl').innerText();
+    const realAfter = await page.locator('section').first().locator('.text-5xl').innerText();
     check(realAfter === real, `التقييم الحقيقي فوق متغيرش (${realAfter})`);
     await page.reload();
     await pitchCard.locator('text=تجربتك').waitFor({ timeout: 120_000 });

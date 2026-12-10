@@ -1,4 +1,4 @@
-// الملعب في الخطة (D58): صور (فاتح وغامق) وتجربة في Chromium على البيانات الحقيقية، و"تقييمي" لسه شغال.
+// الملعب في الخطة (D59): صور (فاتح وغامق) وتجربة في Chromium على البيانات الحقيقية، و"تقييمي" لسه شغال.
 // التشغيل: NODE_USE_ENV_PROXY=1 TOKEN=<توكن جهاز تجربة> LOCAL=apps/worker/public node apps/web/scripts/plan-pitch-shots.mjs
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, existsSync } from 'node:fs';
@@ -52,7 +52,7 @@ async function run(theme) {
   const bench = await card.locator('[aria-label="البنش"] [role=listitem]').count();
   check(xi === 11 && bench === 4, `التشكيلة على الملعب: ${xi} أساسي و${bench} بنش`);
   check((await card.locator('text=/^C$/').count()) === 1 && (await card.locator('text=/^V$/').count()) === 1, 'الكابتن C والنايب V');
-  check((await card.locator('button').count()) === 0, 'للعرض بس (مفيش زراير تبديل)');
+  check((await card.locator('button:not([role=tab])').count()) === 0, 'للعرض بس (مفيش زراير تبديل غير تبويبين تشكيلتي/المقترح)');
   log.push(`${theme}: ${(await card.locator('text=/الخطة \\d-\\d-\\d/').innerText()).split('·')[0].trim()}`);
   await card.evaluate((e) => e.scrollIntoView({ block: 'start' }));
   await page.evaluate(() => window.scrollBy(0, -12));
