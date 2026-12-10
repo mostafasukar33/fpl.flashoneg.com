@@ -23,7 +23,7 @@ npm run typecheck    # فحص الـ types
 
 npm run build        # الواجهة ← apps/worker/public
 
-# النشر (build + deploy). التوكن جاي من متغير البيئة ومبيتطبعش:
+# النشر (build + deploy) من main بس. حارس النشر بيرفض لو الكود مش main بالظبط. التوكن جاي من متغير البيئة ومبيتطبعش:
 CLOUDFLARE_API_TOKEN="$cloudflare_api_token" npm run deploy
 
 # قبل وبعد أي تعديل على Cloudflare: snapshot وdiff (قراية بس)

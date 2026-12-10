@@ -10,7 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsc -p packages/core && tsc -p apps/worker && tsc -p apps/web",
     "build": "npm run -w apps/web build",
-    "deploy": "npm run build && npm run -w apps/worker deploy",
+    "deploy": "bash scripts/deploy-guard.sh && npm run build && npm run -w apps/worker deploy",
     "icons": "NODE_PATH=$(npm root -g) node apps/web/scripts/icons.mjs",
     "baseline": "NODE_USE_ENV_PROXY=1 vite-node scripts/baseline.ts",
     "train": "NODE_USE_ENV_PROXY=1 vite-node scripts/train.ts --",
