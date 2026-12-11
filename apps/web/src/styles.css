@@ -139,9 +139,11 @@ body {
   border-radius: 10px;
 }
 
-/* دخول الشاشة: ظهور ناعم */
+/* دخول الشاشة: ظهور ناعم.
+   backwards مش both: لو الحركة فضلت "ماسكة" بعد ما تخلص، المتصفح بيعامل الصفحة كإن عليها transform،
+   فأي حاجة fixed جواها (زي لوحة البدايل في "تقييمي") بتتحط في آخر الصفحة كلها بدل آخر الشاشة (D64). */
 .page-in {
-  animation: page-in 0.22s ease-out both;
+  animation: page-in 0.22s ease-out backwards;
 }
 @keyframes page-in {
   from {
