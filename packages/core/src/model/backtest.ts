@@ -203,6 +203,8 @@ export interface BacktestOptions {
   params?: ModelParams;
   /** بيتنادى لكل توقع داخل في القياس (للتحليل في سكريبت التدريب) */
   inspect?: (t: number, pr: Projection, actual: PlayerGw | undefined, features: FeatureState) => void;
+  /** للتجارب بس (D62): توقع بديل لكل لاعب بدل توقع الموديل (دمج مع xP بتاع FPL أو موديل متعلم). undefined = توقع الموديل */
+  adjust?: (t: number, pr: Projection) => number | undefined;
 }
 
 export function backtest(ds: ModelDataset, from: number, to: number, fit: Partial<FitOptions> = {}, opts: BacktestOptions = {}): BacktestResult {
@@ -243,7 +245,7 @@ export function backtest(ds: ModelDataset, from: number, to: number, fit: Partia
         if (!pool.has(pr.id) || !(fx.get(pr.team) ?? 0)) continue;
         const feat = st.players[pr.id];
         const last = feat?.last.slice(-4) ?? [];
-        m.push(pr.xp[0]!);
+        m.push(opts.adjust?.(t, pr) ?? pr.xp[0]!);
         f.push(last.length ? last.reduce((x, y) => x + y, 0) / last.length : 0);
         pp.push(feat && feat.seasonGws ? feat.seasonPts / feat.seasonGws : 0);
         a.push(actualRows.get(pr.id) ?? 0);

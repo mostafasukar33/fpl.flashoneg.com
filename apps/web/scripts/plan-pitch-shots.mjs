@@ -53,7 +53,7 @@ async function run(theme) {
   check(xi === 11 && bench === 4, `التشكيلة على الملعب: ${xi} أساسي و${bench} بنش`);
   check((await card.locator('text=/^C$/').count()) === 1 && (await card.locator('text=/^V$/').count()) === 1, 'الكابتن C والنايب V');
   check((await card.locator('button:not([role=tab])').count()) === 0, 'للعرض بس (مفيش زراير تبديل غير تبويبين تشكيلتي/المقترح)');
-  log.push(`${theme}: ${(await card.locator('text=/الخطة \\d-\\d-\\d/').innerText()).split('·')[0].trim()}`);
+  log.push(`${theme}: ${(await card.locator('text=/التشكيل \\d-\\d-\\d/').innerText()).split('·')[0].trim()}`);
   await card.evaluate((e) => e.scrollIntoView({ block: 'start' }));
   await page.evaluate(() => window.scrollBy(0, -12));
   await page.waitForTimeout(400);
