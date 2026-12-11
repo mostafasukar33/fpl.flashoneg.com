@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import highsLoader from 'highs';
 import {
-  bestLineup, bestSquad, fixtureEase, ownLineup, pitchRows, planNext, rateTeam, ratingBand, ratingUpgrades, rng, scoreSquad, squadPoints, swapOptions, typicalSquad, HORIZON_WEIGHTS,
+  bestLineup, bestSquad, fixtureEase, lineupDiff, ownLineup, pitchRows, planNext, rateTeam, ratingBand, ratingUpgrades, rng, scoreSquad, squadPoints, swapOptions, typicalSquad, HORIZON_WEIGHTS,
   type FdrRow, type LpSolver, type PlanPlayer, type Position,
 } from '../src/index';
 
@@ -294,5 +294,29 @@ describe('تقييم الفريق (أ)', { timeout: 60000 }, async () => {
     expect(sw.vice).toBe(107);
     // أماكن ناقصة: null
     expect(ownLineup(squad.slice(0, 14))).toBeNull();
+  });
+
+  it('lineupDiff: مين يدخل أساسي مكان مين، والكابتن، وترتيب الدكة (D65)', () => {
+    // 1 حارس، و2–5 دفاع، و6–9 وسط، و10–11 هجوم أساسيين. الدكة: 12 حارس، 13 دفاع، 14 وسط، 15 هجوم
+    const pos: Record<number, Position> = { 1: 'GKP', 12: 'GKP', 2: 'DEF', 3: 'DEF', 4: 'DEF', 5: 'DEF', 13: 'DEF', 6: 'MID', 7: 'MID', 8: 'MID', 9: 'MID', 14: 'MID', 10: 'FWD', 11: 'FWD', 15: 'FWD' };
+    const posOf = (id: number) => pos[id]!;
+    const mine = { xi: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], bench: [12, 13, 14, 15], captain: 10, vice: 6 };
+    // نفس التشكيلة بالظبط: مفيش فرق
+    expect(lineupDiff(mine, { ...mine }, posOf)).toEqual({ swaps: [], captain: null, vice: null, bench: null });
+    // المقترح: 14 (وسط) يلعب مكان 9 (وسط)، والكابتن 11، والدكة: 12، 13، 9، 15
+    const plan = { xi: [1, 2, 3, 4, 5, 6, 7, 8, 14, 10, 11], bench: [12, 13, 9, 15], captain: 11, vice: 6 };
+    expect(lineupDiff(mine, plan, posOf)).toEqual({ swaps: [{ start: 14, sit: 9 }], captain: { from: 10, to: 11 }, vice: null, bench: null });
+    // نفس التبديل بس الدكة بترتيب تاني: 12، 15، 9، 13
+    const plan2 = { ...plan, captain: 10, bench: [12, 15, 9, 13] };
+    expect(lineupDiff(mine, plan2, posOf)).toEqual({ swaps: [{ start: 14, sit: 9 }], captain: null, vice: null, bench: [12, 15, 9, 13] });
+    // التشكيل اتغير (5-3-2 بدل 4-4-2): 13 (دفاع) يلعب مكان 9 (وسط)، والمركز بالمركز مش ممكن
+    const plan3 = { xi: [1, 2, 3, 4, 5, 13, 6, 7, 8, 10, 11], bench: [12, 9, 14, 15], captain: 10, vice: 6 };
+    expect(lineupDiff(mine, plan3, posOf)!.swaps).toEqual([{ start: 13, sit: 9 }]);
+    expect(lineupDiff(mine, plan3, posOf)!.bench).toBeNull();
+    // حارس بحارس، حتى لو فيه تبديلة تانية في نفس الوقت
+    const plan4 = { xi: [12, 2, 3, 4, 5, 6, 7, 8, 14, 10, 11], bench: [1, 13, 9, 15], captain: 10, vice: 6 };
+    expect(lineupDiff(mine, plan4, posOf)!.swaps).toEqual([{ start: 12, sit: 1 }, { start: 14, sit: 9 }]);
+    // لاعيبة مختلفة (مش نفس الـ 15): null
+    expect(lineupDiff(mine, { ...mine, bench: [12, 13, 14, 99] }, posOf)).toBeNull();
   });
 });

@@ -39,7 +39,7 @@ export function Shirt(p: { club: string; ring?: Ring }) {
  * flag: bad (! أحمر) مصاب أو مش هيلعب، warn (? أصفر) مشكوك فيه. triple: الكابتن تريبل (TC). dim: باهت (مالعبش أو مش هيلعب).
  */
 export function Spot(p: {
-  name: string; club: string; sub: string; sub2?: string; captain?: boolean; vice?: boolean; triple?: boolean; weak?: boolean; moved?: boolean; gone?: boolean; sel?: boolean;
+  name: string; club: string; sub: string; sub2?: string; captain?: boolean; vice?: boolean; triple?: boolean; weak?: boolean; moved?: boolean; gone?: boolean; swap?: boolean; sel?: boolean;
   flag?: 'warn' | 'bad'; dim?: boolean; label?: string; onTap?: () => void; tapLabel?: string;
 }) {
   const mark = p.sel
@@ -50,11 +50,13 @@ export function Spot(p: {
         ? ['bg-brand text-black', '↑']
         : p.gone
           ? ['bg-bad text-white', '↓']
-          : p.flag === 'bad'
-            ? ['bg-bad text-white', '!']
-            : p.flag === 'warn'
-              ? ['bg-warn text-black', '?']
-              : null;
+          : p.swap
+            ? ['bg-info text-white', '⇄']
+            : p.flag === 'bad'
+              ? ['bg-bad text-white', '!']
+              : p.flag === 'warn'
+                ? ['bg-warn text-black', '?']
+                : null;
   const body = (
     <>
       <Shirt club={p.club} ring={p.sel ? 'sel' : p.weak ? 'warn' : p.moved ? 'brand' : null} />

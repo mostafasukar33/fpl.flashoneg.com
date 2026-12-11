@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { bestLineup, CHIP_AR, chipToPlay, ownLineup, pitchRows, leagueCaptain, leagueInsight, leagueStance, money, standingsPages, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type ChipPlanItem, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
+import { bestLineup, CHIP_AR, chipToPlay, lineupDiff, ownLineup, pitchRows, leagueCaptain, leagueInsight, leagueStance, money, standingsPages, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type ChipPlanItem, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
 import { api, cachedGet } from '../api';
 import { sendPlan, usePlan } from '../brain';
 import type { OptionView } from '../brainTypes';
@@ -91,6 +91,12 @@ export function Plan() {
   // الفري هيت أو الوايلد كارد الجولة دي: الـ 15 بتوعه بدل التبديلات (الفري هيت بيرجّع فريقك بعدها، فتبديلات الجولة دي هتضيع)
   const squadChip = seasonNow && (seasonNow.chip === 'freehit' || seasonNow.chip === 'wildcard') && seasonNow.squad ? seasonNow : null;
   const chipLineup = squadChip ? bestLineup(squadChip.squad!, 0, (id, g) => pm.get(id)?.xp[g] ?? 0, (id) => pm.get(id)?.pos ?? 'MID') : null;
+  // الفرق بين تشكيلتك والمقترح (D65): مين يدخل أساسي مكان مين، بعد التبديلات المقترحة (كل داخل مكان اللي خرج)
+  const myTeam = st.team?.team;
+  const ownAfter = myTeam ? ownLineup(myTeam.squad, new Map(opt.moves.map((m) => [m.out, m.in]))) : null;
+  const ldiff = ownAfter ? lineupDiff(ownAfter, opt.lineup, (id) => pm.get(id)?.pos ?? 'MID') : null;
+  const nm = (id: number) => pm.get(id)?.name ?? myTeam?.squad.find((s) => s.id === id)?.name ?? '';
+  const swapIds = new Set((ldiff?.swaps ?? []).flatMap((s) => [s.start, s.sit]));
   const checklist: { k: string; text: string }[] = squadChip && chipLineup ? [
     { k: `chip:${squadChip.chip}`, text: `في صفحة التبديلات في FPL: اضغط "${CHIP_AR[squadChip.chip]}" واختار الـ 15 لاعب اللي في كارت "فريق ${CHIP_AR[squadChip.chip]}"` },
     { k: `xi:${chipLineup.xi.join(',')}`, text: `الأساسيين: ${chipLineup.xi.map((id) => pm.get(id)?.name).join('، ')}` },
@@ -100,6 +106,7 @@ export function Plan() {
     ...(squadChip.chip === 'freehit' && opt.moves.length ? [{ k: 'defer', text: 'متعملش تبديلات الخطة الجولة دي: الفري هيت بيرجّع فريقك بعد الجولة، وتبديلاتك المجانية بتفضل للجولة الجاية' }] : []),
   ] : [
     ...opt.moves.map((m) => ({ k: `mv:${m.out}:${m.in}`, text: `بيع ${pm.get(m.out)?.name} واشتري ${pm.get(m.in)?.name}` })),
+    ...(ldiff?.swaps ?? []).map((s) => ({ k: `sw:${s.start}:${s.sit}`, text: `دخّل ${nm(s.start)} أساسي مكان ${nm(s.sit)} (يقعد على الدكة)` })),
     { k: `c:${cap}`, text: `الكابتن: ${pm.get(cap)?.name}` },
     { k: `v:${vice}`, text: `النايب: ${pm.get(vice)?.name}` },
     { k: `b:${opt.lineup.bench.join(',')}`, text: `البنش بالترتيب: ${opt.lineup.bench.map((id) => pm.get(id)?.name).join('، ')}` },
@@ -128,6 +135,7 @@ export function Plan() {
       vice={id === lu.vice}
       moved={!showOwn && bought.has(id)}
       gone={showOwn && sold.has(id)}
+      swap={swapIds.has(id)}
       label={label}
     />
   );
@@ -300,6 +308,44 @@ export function Plan() {
             </>
           )}
         </p>
+        {ldiff && (ldiff.swaps.length > 0 || ldiff.captain || ldiff.vice || ldiff.bench) ? (
+          <Note class="mb-2">
+            <p class="font-semibold text-ink">عشان تشكيلتك تبقى زي المقترح{opt.moves.length ? ' (بعد التبديلات)' : ''}:</p>
+            <ul class="mt-1 space-y-1">
+              {ldiff.swaps.map((s) => (
+                <li key={`sw${s.start}`}>
+                  <span class="text-info">⇄</span> دخّل <Name>{nm(s.start)}</Name> أساسي مكان <Name>{nm(s.sit)}</Name> (يقعد على الدكة){' '}
+                  <span class="text-xs">
+                    <Signed v={(pm.get(s.start)?.xp[0] ?? 0) - (pm.get(s.sit)?.xp[0] ?? 0)} tone /> نقطة
+                  </span>
+                </li>
+              ))}
+              {ldiff.captain && (
+                <li>
+                  الكابتن: <Name>{nm(ldiff.captain.to)}</Name> بدل <Name>{nm(ldiff.captain.from)}</Name>
+                </li>
+              )}
+              {ldiff.vice && (
+                <li>
+                  النايب: <Name>{nm(ldiff.vice.to)}</Name> بدل <Name>{nm(ldiff.vice.from)}</Name>
+                </li>
+              )}
+              {ldiff.bench && (
+                <li>
+                  رتّب الدكة (بعد الحارس):{' '}
+                  {ldiff.bench.slice(1).map((id, i) => (
+                    <span key={id}>
+                      {i > 0 && '، '}
+                      {['الأول', 'التاني', 'التالت'][i]} <Name>{nm(id)}</Name>
+                    </span>
+                  ))}
+                </li>
+              )}
+            </ul>
+          </Note>
+        ) : ldiff ? (
+          <p class="mb-2 text-center text-xs font-semibold text-brand">✓ تشكيلتك نفس المقترح بالظبط</p>
+        ) : null}
         <Pitch
           rows={shown.layout.rows.map((row) => row.map((id) => spot(id, shown.lu)))}
           bench={shown.layout.bench.map((id, i) => spot(id, shown.lu, i === 0 ? '🧤' : String(i)))}
@@ -315,6 +361,11 @@ export function Plan() {
           {!showOwn && bought.size > 0 && (
             <>
               {' '}· <span class="text-brand">↑</span> = هتشتريه
+            </>
+          )}
+          {swapIds.size > 0 && (
+            <>
+              {' '}· <span class="text-info">⇄</span> = يتبدل بين الأساسي والدكة
             </>
           )}
         </p>

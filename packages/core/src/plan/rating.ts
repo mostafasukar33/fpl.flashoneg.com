@@ -10,7 +10,7 @@
  * الحسبة دي مبتغيرش أي حاجة في المساعد ولا الخطة: بتقرا التوقعات وبس.
  */
 import type { Position } from '../scoring/points';
-import { bestLineup, HORIZON_WEIGHTS, planNext, type Move, type PlanInput, type PlanPlayer } from './solver';
+import { bestLineup, HORIZON_WEIGHTS, planNext, type Lineup, type Move, type PlanInput, type PlanPlayer } from './solver';
 import { bestSquad } from './chips';
 import { planNextMilp, type LpSolver } from './milp';
 import { fdrScore, type FdrRow } from '../analysis/analysis';
@@ -574,4 +574,48 @@ export function ownLineup(
   const cap = sorted.find((s) => s.isCaptain && s.position <= 11);
   const vice = sorted.find((s) => s.isVice && s.position <= 11);
   return { xi, bench, captain: cap ? now(cap) : xi[0]!, vice: vice ? now(vice) : xi[1]! };
+}
+
+export interface LineupDiff {
+  /** مين يدخل أساسي (من الدكة) مكان مين (يقعد على الدكة). متوصلين بالمركز لو ينفع */
+  swaps: { start: number; sit: number }[];
+  /** الكابتن لو اتغير: من ← لـ */
+  captain: { from: number; to: number } | null;
+  vice: { from: number; to: number } | null;
+  /** ترتيب الدكة بعد التبديلات لو مختلف عن ترتيب المقترح (الحارس الاحتياطي ثابت في الأول) */
+  bench: number[] | null;
+}
+
+/**
+ * الفرق بين تشكيلتك (بعد التبديلات المقترحة، كل داخل في مكان اللي خرج) والتشكيلة المقترحة (D65):
+ * مين يدخل أساسي مكان مين، والكابتن والنايب، وترتيب الدكة. اللاعيبة لازم يبقوا نفس الـ 15، وإلا null.
+ * التبديل بين الأساسي والدكة زي الأبلكيشن الرسمي: اللي بيقعد بياخد مكان اللي دخل على الدكة.
+ */
+type Places = Pick<Lineup, 'xi' | 'bench' | 'captain' | 'vice'>;
+export function lineupDiff(mine: Places, plan: Places, posOf: (id: number) => Position): LineupDiff | null {
+  const all = (l: Places) => [...l.xi, ...l.bench].sort((a, b) => a - b).join(',');
+  if (all(mine) !== all(plan)) return null;
+  const planXi = new Set(plan.xi);
+  const mineXi = new Set(mine.xi);
+  const start = plan.xi.filter((id) => !mineXi.has(id)); // على دكتك ولازم يلعب
+  const sit = mine.xi.filter((id) => !planXi.has(id)); // بيلعب عندك ولازم يقعد
+  // التوصيل: نفس المركز الأول (حارس بحارس، دفاع بدفاع...)، والباقي بالترتيب (لو التشكيل نفسه اتغير)
+  const left = [...sit];
+  const pairs: { start: number; sit: number }[] = [];
+  const rest: number[] = [];
+  for (const s of start) {
+    const k = left.findIndex((o) => posOf(o) === posOf(s));
+    if (k >= 0) pairs.push({ start: s, sit: left.splice(k, 1)[0]! });
+    else rest.push(s);
+  }
+  rest.forEach((s, k) => pairs.push({ start: s, sit: left[k]! }));
+  // الدكة بعد التبديل: اللي قعد بياخد مكان اللي دخل
+  const benchAfter = mine.bench.map((id) => pairs.find((p) => p.start === id)?.sit ?? id);
+  const sameBench = benchAfter.length === plan.bench.length && benchAfter.every((id, k) => id === plan.bench[k]);
+  return {
+    swaps: pairs,
+    captain: mine.captain !== plan.captain ? { from: mine.captain, to: plan.captain } : null,
+    vice: mine.vice !== plan.vice ? { from: mine.vice, to: plan.vice } : null,
+    bench: sameBench ? null : [...plan.bench],
+  };
 }
