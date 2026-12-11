@@ -34,7 +34,8 @@ fi
 live=${GUARD_LIVE_VERSION:-$(curl -s -m 15 https://fpl.flashoneg.com/api/health | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')}
 if [ -z "$live" ]; then
   echo "⚠️ مش قادر أعرف نسخة الموقع (/api/health مش بيرد). هكمل من غير الفحص ده." >&2
-elif ! git log HEAD -m --format=%H -S"'$live'" -- apps/worker/src/brain.ts | grep -q .; then
+# النتيجة بتتحفظ الأول: "git log | grep -q" مع pipefail بيفشل لوحده (141) لما grep يقفل بدري وفيه أكتر من سطر (11/12)
+elif [ -z "$(git log HEAD -m --format=%H -S"'$live'" -- apps/worker/src/brain.ts)" ]; then
   fail "الموقع شغال بالنسخة '$live'، ودي مش موجودة في main. يعني فيه شغل اتنشر من برّه main، ولو نشرت دلوقتي هيتمسح. ادمجه في main الأول."
 fi
 
