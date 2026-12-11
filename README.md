@@ -2,8 +2,11 @@
 
 أبلكيشن شخصي لـ Fantasy Premier League على الأيفون (PWA). بيتابع الفريق، وبيحلل ويقترح التبديلات والكابتن والتشكيلة والشيبس، وبيبعت إشعارات Push لوحده.
 
-- **الخطة الكاملة:** [`docs/PLAN.md`](docs/PLAN.md)
-- **فين وصلنا:** [`docs/STATUS.md`](docs/STATUS.md)
+- **فين وصلنا (صفحة واحدة):** [`docs/STATUS.md`](docs/STATUS.md)
+- **كل البنود وحالتها:** [`docs/ROADMAP.md`](docs/ROADMAP.md)
+- **التصميم الأصلي:** [`docs/PLAN.md`](docs/PLAN.md)
+- **أرشيف تفاصيل كل مرحلة:** [`docs/history.md`](docs/history.md)
+- **القاموس:** [`docs/GLOSSARY.md`](docs/GLOSSARY.md)
 - **القرارات وأسبابها:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
 - **أوامر المراحل للجلسات الجديدة:** [`docs/prompts/`](docs/prompts/)
 
