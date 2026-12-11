@@ -79,7 +79,7 @@ export function Onboarding() {
     const t = setTimeout(() => {
       api<{ id: number; name: string; player_first_name: string; player_last_name: string }>('GET', `/api/fpl/entry/${teamId}/`)
         .then((e) => setPreview({ id: e.id, name: e.name, manager: `${e.player_first_name} ${e.player_last_name}` }))
-        .catch((e) => setErr(e instanceof ApiError && e.status === 404 ? 'مفيش فريق بالرقم ده، اتأكد منه' : 'مش قادر أوصل لـ FPL دلوقتي، جرّب كمان شوية'));
+        .catch((e) => setErr(e instanceof ApiError && e.status === 404 ? 'مفيش فريق بالرقم ده، اتأكد منه' : 'مش قادرين نوصل لـ FPL دلوقتي، جرّب تاني بعد شوية'));
     }, 350);
     return () => clearTimeout(t);
   }, [teamId]);
@@ -173,7 +173,7 @@ export function Onboarding() {
                   افتح <b class="ltr text-ink">fantasy.premierleague.com</b> من المتصفح وسجّل دخول.
                 </>,
                 <>
-                  دوس على <b class="text-ink">Points</b>.
+                  اضغط على <b class="text-ink">Points</b>.
                 </>,
                 <>
                   بص على اللينك فوق: <span class="ltr rounded bg-card2 px-1 text-ink">…/entry/<b class="text-brand">3502303</b>/event/14</span>. الرقم اللي بعد <span class="ltr">entry</span> هو الـ Team ID.
@@ -202,7 +202,7 @@ export function Onboarding() {
               <li class="flex gap-3">
                 <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-onbrand">1</span>
                 <span>
-                  دوس على زرار المشاركة <ShareIcon /> تحت في Safari (أو فوق على الآيباد).
+                  اضغط على زرار المشاركة <ShareIcon /> تحت في Safari (أو فوق على الآيباد).
                 </span>
               </li>
               <li class="flex gap-3">
@@ -214,7 +214,7 @@ export function Onboarding() {
               <li class="flex gap-3">
                 <span class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-onbrand">3</span>
                 <span>
-                  دوس <b>إضافة</b>، وبعدين افتح <b>FPL Pro</b> من الأيقونة على الشاشة.
+                  اضغط <b>إضافة</b>، وبعدين افتح <b>FPL Pro</b> من الأيقونة على الشاشة.
                 </span>
               </li>
             </ol>

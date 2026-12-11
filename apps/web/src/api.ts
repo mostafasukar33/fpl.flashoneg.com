@@ -31,13 +31,22 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * FPL نفسها بترجّع أسامي فرق فيها حرف بايظ (� مكان إيموجي أو حرف مش مدعوم)، زي 'JUVENTUS �'.
+ * بنشيله من الرد كله قبل ما يتعرض (D61). الحرف ده مالوش أي معنى في أي حتة تانية.
+ */
+export const cleanText = (t: string) => t.replace(/ *(?:\uFFFD|\\ufffd)+/gi, '');
+
 export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
   const t = getToken();
   if (t) headers.authorization = `Bearer ${t}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
   const res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  const data = await res.json().catch(() => ({}));
+  const data = await res
+    .text()
+    .then((t) => JSON.parse(cleanText(t)))
+    .catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, data);
   return data as T;
 }

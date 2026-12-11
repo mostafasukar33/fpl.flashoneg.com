@@ -3,7 +3,8 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { applyRecorded, DEFAULT_SETTINGS, expandStats, recordedValid, type Move, type PlanSettings, type PlayerRow, type PlayerStats, type RecordedTransfers, type TeamSummary } from '@fpl/core';
-import { api, cachedGet, getToken } from './api';
+import { api, cachedGet, getToken, peekCache } from './api';
+import { idbGet, idbSet } from './idb';
 import type { RateSquadsResult, SandboxResult, SwapOptionsResult, AccuracyResult, AnalysisResult, BrainRequest, ManualResult, ModelInputsView, PlanResult, RatingResult, RatingTeam } from './brainTypes';
 import type { SettingsView, TeamView } from './types';
 
@@ -32,7 +33,7 @@ export function ask<T>(req: BrainRequest): Promise<T> {
   });
 }
 
-// ───────────── تبديلات عملتها في الرسمي (لسه مش باينة لحد الديدلاين، D4) ─────────────
+// ───────────── تبديلات عملتها في FPL (لسه مش باينة لحد الديدلاين، D4) ─────────────
 
 const RECORDED_KEY = 'fpl.recorded';
 
@@ -104,7 +105,24 @@ export interface PlanState {
   at: number | null;
 }
 
-let memo: { key: string; result: PlanResult } | null = null;
+/** disk: جاية من الموبايل مش من حساب الجلسة دي (بتتعرض على طول، بس بتتحسب تاني مرة عشان المخطط والتجربة يلاقوا الحساب جاهز في الـ worker) */
+let memo: { key: string; result: PlanResult; disk?: boolean } | null = null;
+
+/**
+ * آخر نتيجة محفوظة على الموبايل (D61): الخطة والتقييم بيفتحوا بيها على طول بدل ما تستنى الحساب،
+ * وبعدها لو البيانات اتغيرت بتتحسب من جديد وتتبدل لوحدها.
+ */
+const savedKey = (name: string) => `${getToken()?.slice(0, 8) ?? 'anon'}:brain:${name}`;
+async function loadSaved<T>(name: string): Promise<{ key: string; result: T } | undefined> {
+  try {
+    return await idbGet<{ key: string; result: T }>('cache', savedKey(name));
+  } catch {
+    return undefined;
+  }
+}
+function save(name: string, key: string, result: unknown) {
+  idbSet('cache', savedKey(name), { key, result }).catch(() => {});
+}
 const listeners = new Set<() => void>();
 
 /** الخطة (بتتحسب على الموبايل في الـ worker). force: إعادة حساب حتى لو مفيش جديد */
@@ -114,6 +132,13 @@ export function usePlan(force = 0): PlanState {
     let alive = true;
     (async () => {
       try {
+        if (!memo) {
+          const [saved, tv] = await Promise.all([loadSaved<PlanResult>('plan'), peekCache<TeamView>('/api/team')]);
+          if (saved && !memo) {
+            memo = { ...saved, disk: true };
+            if (alive) setSt((s) => ({ ...s, result: saved.result, team: s.team ?? (tv && !tv.data.pending ? tv.data : null) }));
+          }
+        }
         const [model, team, settings] = await Promise.all([
           cachedGet<ModelInputsView>('/api/model'),
           cachedGet<TeamView>('/api/team'),
@@ -128,9 +153,10 @@ export function usePlan(force = 0): PlanState {
         const view: TeamView = { ...team.data, team: w.team };
         const key = `${model.data.modelAt}|${model.data.playersAt}|${team.data.team.builtAt}|${JSON.stringify(prefs)}|${w.team.freeTransfers.effective}|${JSON.stringify(w.recorded?.moves ?? [])}`;
         if (alive) setSt((s) => ({ ...s, team: view, recorded: w.recorded, prefs, offline: model.offline || team.offline, at: Math.min(model.at, team.at) }));
-        if (!memo || memo.key !== key || force) {
+        if (!memo || memo.key !== key || force || memo.disk) {
           const result = await ask<PlanResult>({ type: 'plan', model: model.data, team: w.team, prefs });
           memo = { key, result };
+          save('plan', key, result);
           listeners.forEach((l) => l());
         }
         if (alive) setSt((s) => ({ ...s, loading: false, error: '', result: memo!.result }));
@@ -224,6 +250,8 @@ export interface RatingState {
 }
 
 const rMemo = new Map<string, RatingResult>();
+/** التقييمات اللي جاية من الموبايل (بتتعرض على طول وبتتحسب تاني مرة، زي الخطة) */
+const rDisk = new Set<string>();
 const SUMMARY_KEY = 'fpl.rating';
 
 /** ملخص صغير لآخر تقييم لفريقك (للكارت في الرئيسية، من غير ما نعيد الحساب كل مرة) */
@@ -263,6 +291,15 @@ export function useRating(otherId: number | null, force = 0): RatingState {
     let alive = true;
     (async () => {
       try {
+        // تقييم فريقك: افتح بآخر واحد محفوظ على طول
+        if (!otherId && !rMemo.size) {
+          const [saved, tv] = await Promise.all([loadSaved<RatingResult>('rating'), peekCache<TeamView>('/api/team')]);
+          if (saved && !rMemo.size) {
+            rMemo.set(saved.key, saved.result);
+            rDisk.add(saved.key);
+            if (alive && tv && !tv.data.pending) setSt((s) => ({ ...s, result: saved.result, team: s.team ?? tv.data }));
+          }
+        }
         const [model, team, settings] = await Promise.all([cachedGet<ModelInputsView>('/api/model'), cachedGet<TeamView>('/api/team'), cachedGet<SettingsView>('/api/settings')]);
         if (model.data.pending || team.data.pending) {
           if (alive) setSt((s) => ({ ...s, loading: false, error: 'pending' }));
@@ -279,7 +316,8 @@ export function useRating(otherId: number | null, force = 0): RatingState {
         const key = `${model.data.modelAt}|${model.data.playersAt}|${t.builtAt}|${other ?? ''}|${JSON.stringify(prefs)}|${recKey}`;
         if (alive) setSt((s) => ({ ...s, recorded: w.recorded, team: { ...team.data, team: t }, at: Math.min(model.at, team.at), offline: model.offline || team.offline }));
         let result = rMemo.get(key);
-        if (!result || force) {
+        if (!result || force || rDisk.has(key)) {
+          rDisk.delete(key);
           let req: RatingTeam = mine;
           let rivals: RatingTeam[] = [];
           if (other) req = fillSell(await publicTeam(other, t.event));
@@ -299,6 +337,7 @@ export function useRating(otherId: number | null, force = 0): RatingState {
           result = await ask<RatingResult>({ type: 'rating', model: model.data, team: req, prefs, upgrades: other ? null : t, rivals });
           rMemo.set(key, result);
           if (!other) {
+            save('rating', key, result);
             const pm = new Map(result.players.map((p) => [p.id, p]));
             const w = result.mine.weak[0];
             const sum: RatingSummary = {

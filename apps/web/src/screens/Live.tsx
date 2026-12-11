@@ -5,7 +5,8 @@ import { STATE_AR, useLive } from '../live';
 import { navigate } from '../router';
 import type { TeamView } from '../types';
 import type { ComponentChildren } from 'preact';
-import { ago, Badge, Btn, cairo, CapBadge, Card, ErrorBox, Icon, IconBtn, Name, Note, Page, PageHeader, PageSkeleton, Stat, Stats, TeamTag } from '../ui';
+import { ago, Badge, Btn, cairo, CapBadge, Card, ErrorBox, Icon, IconBtn, Name, Note, Page, PageHeader, PageSkeleton, Segmented, Stat, Stats, TeamTag } from '../ui';
+import { Pitch, Spot } from '../pitch';
 
 const POS = ['', 'حارس', 'دفاع', 'وسط', 'هجوم'];
 
@@ -66,13 +67,45 @@ function Row(p: { x: TeamLivePlayer; l: LivePlayer | undefined; name: string; te
   );
 }
 
+const VIEW_KEY = 'fpl.liveView';
+
+/** لاعب على الملعب اللايف (D61): نقطه تحت اسمه، والدقيقة أو "خلص" أو ميعاد الماتش في السطر التاني */
+function LiveSpot(p: { x: TeamLivePlayer; l: LivePlayer | undefined; name: string; club: string; when: string }) {
+  const { x, l } = p;
+  const pts = x.points * Math.max(1, x.mult);
+  // السطر التاني: الدقايق اللي لعبها (والنقطة الخضرا = شغال دلوقتي)، أو "مالعبش"، أو ميعاد ماتشه لو لسه
+  const st = x.state === 'live' ? `● ${l?.minutes ?? 0}'` : x.state === 'done' ? (l && l.minutes > 0 ? `${l.minutes}'` : 'مالعبش') : p.when;
+  return (
+    <Spot
+      key={x.id}
+      name={p.name}
+      club={p.club}
+      sub={String(pts)}
+      sub2={st}
+      captain={x.mult >= 2}
+      triple={x.mult === 3}
+      vice={x.vice && x.mult < 2}
+      moved={x.subIn}
+      gone={x.subOut}
+      dim={x.mult === 0 && !x.subOut}
+      onTap={() => navigate(`/player?id=${x.id}`)}
+      tapLabel={`افتح صفحة ${p.name}`}
+    />
+  );
+}
+
 export function Live() {
   const [tv, setTv] = useState<TeamView | null>(null);
   const [err, setErr] = useState('');
+  const [view, setView] = useState<'pitch' | 'list'>(() => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'pitch'));
+  const choose = (x: 'pitch' | 'list') => {
+    setView(x);
+    localStorage.setItem(VIEW_KEY, x);
+  };
   useEffect(() => {
     cachedGet<TeamView>('/api/team')
       .then((r) => setTv(r.data))
-      .catch(() => setErr('مش قادر أجيب فريقك'));
+      .catch(() => setErr('حصلت مشكلة في تحميل فريقك'));
   }, []);
   const team = tv?.team;
   const gw = team?.event ?? null;
@@ -96,6 +129,14 @@ export function Live() {
   const bench = r.players.filter((p) => p.position > 11);
   const shownXi = xi.map((p) => r.players.find((x) => x.id === (r.autoSubs.find((s) => s.out === p.id)?.in ?? p.id))!);
   const left = r.toPlay + r.playing;
+  const benchShown = bench.map((p) => r.players.find((x) => x.id === (r.autoSubs.find((s) => s.in === p.id)?.out ?? p.id))!);
+  // ميعاد ماتش اللاعب اللي لسه ملعبش (اليوم والساعة بتوقيت القاهرة)
+  const when = (id: number) => {
+    const t = meta.team.get(id);
+    const f = ctx.fixtures.filter((x) => (x.team_h === t || x.team_a === t) && !x.started).sort((a, b) => (a.kickoff_time ?? '').localeCompare(b.kickoff_time ?? ''))[0];
+    return f?.kickoff_time ? new Date(f.kickoff_time).toLocaleString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', weekday: 'short', hour: 'numeric' }) : 'لسه';
+  };
+  const spot = (x: TeamLivePlayer) => <LiveSpot key={x.id} x={x} l={ctx.players.get(x.id)} name={meta.name(x.id)} club={sn(meta.team.get(x.id) ?? 0)} when={when(x.id)} />;
 
   const running = !ctx.final && lv.running;
   return (
@@ -132,7 +173,7 @@ export function Live() {
         </div>
         <div class="relative border-t border-line">
           <Stats cols={2} class="!rounded-none !border-0">
-            <Stat center label="فاضل يلعب" value={left ? `${left} ${left === 1 ? 'لاعب' : 'لعيبة'}` : 'خلصوا كلهم'} />
+            <Stat center label="لسه هيلعبوا" value={left ? `${left} ${left === 1 ? 'لاعب' : 'لاعبين'}` : 'كلهم لعبوا'} />
             <Stat center label="البنش" value={r.bench} sub="نقطة" />
           </Stats>
         </div>
@@ -140,7 +181,7 @@ export function Live() {
 
       {r.autoSubs.length > 0 && (
         <Note>
-          <span class="font-semibold text-ink">تبديل أوتوماتيك: </span>
+          <span class="font-semibold text-ink">تبديل تلقائي: </span>
           {r.autoSubs.map((s) => `${meta.name(s.in)} مكان ${meta.name(s.out)}`).join('، ')}
         </Note>
       )}
@@ -149,29 +190,57 @@ export function Live() {
         ترتيبك اللايف في الدوري
       </Btn>
 
-      <Card title="التشكيلة" flush>
-        {[1, 2, 3, 4].map((t) => {
-          const rows = shownXi.filter((p) => meta.type(p.id) === t);
-          if (!rows.length) return null;
-          return (
-            <div key={t}>
-              <div class="border-t border-line bg-card2/60 px-4 py-1.5 text-xs font-semibold text-mute">{POS[t]}</div>
-              <ul class="divide-y divide-line border-t border-line">
-                {rows.map((x) => (
-                  <Row key={x.id} x={x} l={ctx.players.get(x.id)} name={meta.name(x.id)} team={sn(meta.team.get(x.id) ?? 0)} />
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-        <div class="border-t border-line bg-card2/60 px-4 py-1.5 text-xs font-semibold text-mute">البنش</div>
-        <ul class="divide-y divide-line border-t border-line">
-          {bench
-            .map((p) => r.players.find((x) => x.id === (r.autoSubs.find((s) => s.in === p.id)?.out ?? p.id))!)
-            .map((x) => (
-              <Row key={x.id} x={x} l={ctx.players.get(x.id)} name={meta.name(x.id)} team={sn(meta.team.get(x.id) ?? 0)} />
-            ))}
-        </ul>
+      <Card
+        title="التشكيلة"
+        flush
+        action={
+          <Segmented
+            class="!rounded-xl !p-0.5"
+            value={view}
+            onChange={choose}
+            options={[
+              { value: 'pitch', label: <span class="px-1 text-xs">الملعب</span> },
+              { value: 'list', label: <span class="px-1 text-xs">قايمة</span> },
+            ]}
+          />
+        }
+      >
+        {view === 'pitch' ? (
+          <div class="px-3 pb-3">
+            <Pitch rows={[1, 2, 3, 4].map((t) => shownXi.filter((p) => meta.type(p.id) === t).map(spot))} bench={benchShown.map(spot)} />
+            <p class="mt-2 text-xs text-mute">
+              الرقم تحت الاسم = نقطه لحد دلوقتي (مضروبة في 2 للكابتن)، وتحته الدقايق اللي لعبها
+              {r.autoSubs.length > 0 && (
+                <>
+                  {' '}· <span class="text-brand">↑</span> دخل بتبديل تلقائي · <span class="text-bad">↓</span> خرج
+                </>
+              )}
+            </p>
+          </div>
+        ) : (
+          <>
+            {[1, 2, 3, 4].map((t) => {
+              const rows = shownXi.filter((p) => meta.type(p.id) === t);
+              if (!rows.length) return null;
+              return (
+                <div key={t}>
+                  <div class="border-t border-line bg-card2/60 px-4 py-1.5 text-xs font-semibold text-mute">{POS[t]}</div>
+                  <ul class="divide-y divide-line border-t border-line">
+                    {rows.map((x) => (
+                      <Row key={x.id} x={x} l={ctx.players.get(x.id)} name={meta.name(x.id)} team={sn(meta.team.get(x.id) ?? 0)} />
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+            <div class="border-t border-line bg-card2/60 px-4 py-1.5 text-xs font-semibold text-mute">البنش</div>
+            <ul class="divide-y divide-line border-t border-line">
+              {benchShown.map((x) => (
+                <Row key={x.id} x={x} l={ctx.players.get(x.id)} name={meta.name(x.id)} team={sn(meta.team.get(x.id) ?? 0)} />
+              ))}
+            </ul>
+          </>
+        )}
       </Card>
 
       <Card title="الماتشات" flush>

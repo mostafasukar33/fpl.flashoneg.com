@@ -203,7 +203,7 @@ export function Ledger() {
         setData(r.data);
         setAt({ at: r.at, offline: r.offline });
       })
-      .catch(() => setErr('مش قادر أجيب السجل دلوقتي'));
+      .catch(() => setErr('حصلت مشكلة في تحميل السجل'));
   }, []);
 
   const entries = data?.entries ?? [];

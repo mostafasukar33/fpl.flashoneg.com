@@ -23,10 +23,10 @@ const GROUPS: { title: string; items: Item[] }[] = [
   {
     title: 'التحليل',
     items: [
-      { path: '/players', icon: 'search', tone: 'cyan', label: 'كل اللعيبة', hint: 'دوّر وفلتر ورتّب بتوقعنا، والديفرنشال، وقارن' },
+      { path: '/players', icon: 'search', tone: 'cyan', label: 'كل اللاعبين', hint: 'دوّر وفلتر ورتّب بتوقعنا، والديفرنشال، وقارن' },
       { path: '/planner', icon: 'sliders', tone: 'brand', label: 'المخطط', hint: 'جرّب تبديلات بإيدك على 6 جولات' },
       { path: '/fdr', icon: 'calendar', tone: 'info', label: 'صعوبة الماتشات', hint: 'للهجوم وللدفاع، والدبل والبلانك' },
-      { path: '/prices', icon: 'pound', tone: 'warn', label: 'الأسعار', hint: 'مين هيغلى ومين هيرخص الليلة' },
+      { path: '/prices', icon: 'pound', tone: 'warn', label: 'الأسعار', hint: 'مين سعره هيزيد ومين سعره هيقل الليلة' },
       { path: '/model', icon: 'target', tone: 'cyan', label: 'دقة الموديل', hint: 'توقعنا كذا وحصل كذا، جولة بجولة' },
     ],
   },

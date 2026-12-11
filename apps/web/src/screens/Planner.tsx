@@ -16,7 +16,8 @@ export function Planner() {
   const st = usePlan(force);
   // التقييم بيتحسب مرة (أحسن 15 بنفس فلوسك)، وبعدها أي تبديلة بتتقيّم فورًا
   const rt = useRating(null, force);
-  const ready = !!rt.result;
+  // "جاهز" بعد الحساب الحقيقي، مش بس لما يتعرض آخر تقييم محفوظ (D61)
+  const ready = !!rt.result && !rt.loading;
   const r = st.result;
   const team = st.team?.team;
   const teams = st.team?.teams ?? {};
@@ -91,7 +92,7 @@ export function Planner() {
       .slice(0, 25);
   })();
 
-  // قايمة الاختيار فوق الفريق: نوديك عندها لما تدوس "بدّل"
+  // قايمة الاختيار فوق الفريق: نوديك عندها لما تضغط "بدّل"
   useEffect(() => {
     if (picking !== null) document.getElementById('picker')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [picking]);
@@ -115,7 +116,7 @@ export function Planner() {
     return (
       <Page>
         <PageHeader title="المخطط" back="/plan" />
-        {st.error && st.error !== 'pending' ? <ErrorBox>{st.error}</ErrorBox> : st.error === 'pending' ? <Note>الموديل بيتجهز لأول مرة. جرّب كمان كام دقيقة.</Note> : <Skeleton h="h-64" />}
+        {st.error && st.error !== 'pending' ? <ErrorBox>{st.error}</ErrorBox> : st.error === 'pending' ? <Note>الموديل بيتجهز لأول مرة. جرّب بعد دقايق.</Note> : <Skeleton h="h-64" />}
       </Page>
     );
 
@@ -154,7 +155,7 @@ export function Planner() {
       nextPoints: Math.round(lu.points * 10) / 10,
       chips: [],
     });
-    setMsg(ok ? 'تمام: تذكير الديدلاين هيمشي على الخطة دي' : 'مش قادر أبعتها دلوقتي');
+    setMsg(ok ? 'تمام: تذكير الديدلاين هيمشي على الخطة دي' : 'حصلت مشكلة في الإرسال، جرّب تاني');
   }
 
   const diff = res ? res.total - res.baseline : 0;
@@ -380,7 +381,7 @@ function RatingBox(p: { score: { before: SquadScore; after: SquadScore } | null;
   if (!p.score)
     return (
       <Card title={title} sub="من 100" action={action}>
-        {p.error && p.error !== 'pending' ? <ErrorBox>مش قادر أحسب التقييم: {p.error}</ErrorBox> : <p class="text-sm text-mute">بحسب أحسن 15 بنفس فلوسك (أول مرة بس، كام ثانية)…</p>}
+        {p.error && p.error !== 'pending' ? <ErrorBox>حصلت مشكلة في حساب التقييم: {p.error}</ErrorBox> : <p class="text-sm text-mute">بحسب أحسن 15 بنفس فلوسك (أول مرة بس، كام ثانية)…</p>}
       </Card>
     );
   const { before: b, after: a } = p.score;
@@ -406,7 +407,7 @@ function RatingBox(p: { score: { before: SquadScore; after: SquadScore } | null;
       ) : (
         <div class="flex items-center gap-4">
           <ScoreRing score={a.score} size={72} />
-          <p class="text-sm text-mute">دوس "بدّل" على أي لاعب، وهتشوف التقييم بيتغير إزاي قبل ما تأكد.</p>
+          <p class="text-sm text-mute">اضغط "بدّل" على أي لاعب، وهتشوف التقييم بيتغير إزاي قبل ما تأكد.</p>
         </div>
       )}
       {p.moved && p.hits > 0 && (

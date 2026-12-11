@@ -1,11 +1,13 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { CHIP_AR, POS_AR, reviewLine, STATUS_AR, translateNews, type LedgerSummary, type PlanReview, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
+import { CHIP_AR, POS_AR, reviewLine, teamLive, STATUS_AR, translateNews, type LedgerSummary, type PlanReview, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
 import { ApiError, cachedGet, peekCache, setToken, type Cached } from '../api';
 import { lastRatingSummary, recordedKey, useRating, type RatingSummary } from '../brain';
 import type { TeamSummary } from '@fpl/core';
 import { WEAK_LABEL } from '@fpl/core';
 import { navigate } from '../router';
+import { Pitch, Spot } from '../pitch';
+import { useLive } from '../live';
 import type { TeamView } from '../types';
 import {
   Badge,
@@ -23,7 +25,6 @@ import {
   Name,
   Page,
   PageHeader,
-  Pitch,
   Row,
   Segmented,
   Signed,
@@ -34,7 +35,6 @@ import {
   TeamTag,
   Updated,
   type IconName,
-  type PitchPlayer,
   type Tone,
   ScoreRing,
 } from '../ui';
@@ -83,7 +83,7 @@ function PlanCard() {
           </ul>
         </>
       ) : (
-        <Row class="!px-0" icon={<IconTile icon="save" tone="info" />} title="خزّن التبديلة" sub="مفيش تبديل يستاهل الجولة دي" />
+        <Row class="!px-0" icon={<IconTile icon="save" tone="info" />} title="خزّن التبديلة" sub="مفيش تبديلة تستحق الجولة دي" />
       )}
       <div class="mt-2 flex items-center gap-2 border-t border-line pt-3 text-sm">
         <CapBadge v="C" />
@@ -159,7 +159,7 @@ function RatingCard(p: { team: TeamSummary }) {
 
 /* ───────── سجل القرارات ───────── */
 
-/** رقم "الأبلكيشن كسّبك/خسّرك كام" من سجل القرارات (بيظهر بعد أول جولة تخلص) */
+/** رقم "الأبلكيشن زوّدك أو نقّصك كام نقطة" من سجل القرارات (بيظهر بعد أول جولة تخلص) */
 function LedgerCard() {
   const [s, setS] = useState<LedgerSummary | null>(null);
   useEffect(() => {
@@ -169,7 +169,7 @@ function LedgerCard() {
   }, []);
   if (!s || !s.gws) return null;
   const d = s.delta;
-  const head = d > 0 ? `الخطة كانت هتكسبك ${d} نقطة زيادة` : d < 0 ? `قراراتك سبقت الخطة بـ ${-d} نقطة` : 'قراراتك والخطة جابوا نفس النقط';
+  const head = d > 0 ? `الخطة كانت هتزوّدك ${d} نقطة` : d < 0 ? `قراراتك جابت ${-d} نقطة أكتر من الخطة` : 'قراراتك والخطة جابوا نفس النقط';
   return (
     <Card title="سجل القرارات" action={<CardLink onClick={() => navigate('/ledger')} />}>
       <Row
@@ -178,7 +178,7 @@ function LedgerCard() {
         title={<span class="font-semibold">{head}</span>}
         sub={
           <>
-            في {s.gws} {s.gws === 1 ? 'جولة' : 'جولات'} · اللي نفّذته من تبديلاتنا كسّبك <Signed v={s.followedGain} digits={0} tone />
+            في {s.gws} {s.gws === 1 ? 'جولة' : 'جولات'} · التبديلات اللي نفّذتها من الخطة جابتلك <Signed v={s.followedGain} digits={0} tone />
           </>
         }
       />
@@ -217,7 +217,7 @@ function ReviewCard(p: { r: PlanReview }) {
                 <Icon name="plus" class="h-3.5 w-3.5" stroke={3} />
               </span>
               <span>
-                <Name>{x.name}</Name> <span class="text-mute">(برّه الخطة)</span>
+                <Name>{x.name}</Name> <span class="text-mute">(مش من الخطة)</span>
               </span>
             </li>
           ))}
@@ -233,6 +233,52 @@ function ReviewCard(p: { r: PlanReview }) {
         </ul>
       )}
     </Card>
+  );
+}
+
+/* ───────── لايف (وقت الماتشات، D61) ───────── */
+
+/** نقطك لايف في أول الرئيسية وقت الماتشات، ولينك للملعب اللايف */
+function LiveCard(p: { v: TeamView }) {
+  const t = p.v.team;
+  const lv = useLive(t.event);
+  if (!lv.ctx || !lv.meta) return <Skeleton h="h-32" />;
+  const picks = t.squad.map((x) => ({ element: x.id, position: x.position, is_captain: x.isCaptain, is_vice_captain: x.isVice }));
+  const r = teamLive(picks, t.activeChip, lv.ctx, lv.meta.type);
+  const left = r.toPlay + r.playing;
+  const running = !lv.ctx.final && lv.running;
+  const cap = r.players.find((x) => x.mult >= 2);
+  return (
+    <section class="card relative overflow-hidden rounded-2xl border border-line bg-card">
+      <div class="pointer-events-none absolute inset-0 bg-gradient-to-bl from-brand/14 to-transparent" />
+      <button type="button" class="row-press relative flex w-full items-center gap-4 p-4 text-start" onClick={() => navigate('/live')}>
+        <span class="min-w-0 flex-1">
+          <span class="flex items-center gap-2 text-xs font-semibold text-mute">
+            لايف الجولة {t.event}
+            {lv.ctx.final ? (
+              <Badge tone="brand">نهائي</Badge>
+            ) : running ? (
+              <Badge tone="bad">
+                <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-bad" />
+                شغال
+              </Badge>
+            ) : null}
+          </span>
+          <span class="mt-1 block text-5xl font-bold leading-none tracking-tight">{r.total}</span>
+          <span class="mt-1 block text-xs text-mute">
+            نقطة{r.provisional ? ` · منهم ${r.provisional} بونص مبدئي` : ''}
+            {cap ? ` · الكابتن ${lv.meta.name(cap.id)} ${cap.points * cap.mult}` : ''}
+          </span>
+        </span>
+        <span class="shrink-0 text-end text-sm">
+          <span class="block font-semibold">{left ? `باقي ${left} ${left === 1 ? 'لاعب' : 'لاعبين'}` : 'كل لاعبينك لعبوا'}</span>
+          <span class="mt-1 inline-flex items-center gap-0.5 font-semibold text-brand">
+            الملعب
+            <Icon name="chev" class="h-4 w-4" stroke={2.2} />
+          </span>
+        </span>
+      </button>
+    </section>
   );
 }
 
@@ -269,7 +315,7 @@ function Countdown(p: { gw: number; at: string }) {
         </div>
         <Badge tone={urgent ? 'warn' : 'brand'}>
           <Icon name="clock" class="h-3.5 w-3.5" stroke={2.2} />
-          {urgent ? 'قرّب' : 'فاضل'}
+          {urgent ? 'الوقت قرّب' : 'باقي'}
         </Badge>
       </div>
       <div class="relative mt-3 flex items-start">
@@ -445,17 +491,23 @@ function Squad(p: { v: TeamView }) {
   };
   const starters = t.squad.filter((s) => s.position <= 11);
   const bench = t.squad.filter((s) => s.position > 11);
-  const token = (s: SquadPlayer): PitchPlayer => {
+  const spot = (s: SquadPlayer) => {
     const pl = p.v.players[s.id];
-    return {
-      id: s.id,
-      name: s.name,
-      team: p.v.teams[s.team] ?? '',
-      sub: pl?.event_points ?? s.eventPoints,
-      cap: s.isCaptain ? (s.multiplier === 3 ? 'TC' : 'C') : s.isVice ? 'V' : undefined,
-      flag: isOut(pl),
-      onClick: () => navigate(`/player?id=${s.id}`),
-    };
+    const club = p.v.teams[s.team] ?? '';
+    return (
+      <Spot
+        key={s.id}
+        name={s.name}
+        club={club}
+        sub={`${club} ${pl?.event_points ?? s.eventPoints}`}
+        captain={s.isCaptain}
+        triple={s.multiplier === 3}
+        vice={s.isVice}
+        flag={isOut(pl)}
+        onTap={() => navigate(`/player?id=${s.id}`)}
+        tapLabel={`افتح صفحة ${s.name}`}
+      />
+    );
   };
   return (
     <Card
@@ -477,10 +529,8 @@ function Squad(p: { v: TeamView }) {
     >
       {view === 'pitch' ? (
         <div class="px-3 pb-3">
-          <Pitch
-            rows={[1, 2, 3, 4].map((et) => starters.filter((s) => s.elementType === et).map(token))}
-            bench={bench.map((s) => ({ ...token(s), dim: false }))}
-          />
+          <Pitch rows={[1, 2, 3, 4].map((et) => starters.filter((s) => s.elementType === et).map(spot))} bench={bench.map(spot)} />
+          <p class="mt-2 text-xs text-mute">الرقم تحت الاسم = نقطه في الجولة {t.event} · اضغط على أي لاعب عشان تفتح صفحته</p>
         </div>
       ) : (
         <>
@@ -505,6 +555,15 @@ function Squad(p: { v: TeamView }) {
 
 /* ───────── الشاشة ───────── */
 
+type Phase = 'before' | 'live' | 'after';
+type Block = 'countdown' | 'live' | 'stats' | 'review' | 'plan' | 'alerts' | 'rating' | 'ledger' | 'squad' | 'money' | 'leagues' | 'watch';
+/** ترتيب الكروت في كل وقت. اللي مش موجود (زي المراجعة قبل أول جولة) بيتشال لوحده */
+const ORDER: Record<Phase, Block[]> = {
+  before: ['countdown', 'stats', 'plan', 'alerts', 'review', 'rating', 'squad', 'ledger', 'money', 'leagues', 'watch'],
+  live: ['live', 'squad', 'leagues', 'alerts', 'stats', 'countdown', 'plan', 'review', 'rating', 'ledger', 'money', 'watch'],
+  after: ['stats', 'review', 'ledger', 'countdown', 'plan', 'alerts', 'rating', 'squad', 'money', 'leagues', 'watch'],
+};
+
 export function Home() {
   const [res, setRes] = useState<Cached<TeamView> | null>(null);
   const [err, setErr] = useState('');
@@ -521,7 +580,7 @@ export function Home() {
       if (e instanceof ApiError && e.status === 401) {
         setToken(null);
         navigate('/onboarding', true);
-      } else setErr('مش قادر أجيب البيانات دلوقتي');
+      } else setErr('حصلت مشكلة في تحميل البيانات');
     } finally {
       setBusy(false);
     }
@@ -560,21 +619,16 @@ export function Home() {
   const leagues = t.leagues.filter((l) => !v.followed || v.followed.includes(l.id));
   const avg = v.current?.average_entry_score;
 
-  return (
-    <Page>
-      <PageHeader
-        title={t.name}
-        sub={
-          <>
-            <bdi>{t.manager}</bdi> · الجولة {t.event}
-          </>
-        }
-        actions={<IconBtn icon="refresh" label="تحديث" onClick={load} busy={busy} />}
-      />
-
-      {err && <ErrorBox onRetry={load}>{err}</ErrorBox>}
-      {v.next && <Countdown gw={v.next.id} at={v.next.deadline_time} />}
-
+  // الرئيسية بتتغير مع الوقت (D61): قبل الديدلاين الخطة والعداد فوق، ووقت الماتشات نقطك لايف، وبعد الجولة النتيجة والسجل
+  const nextAt = v.next ? Date.parse(v.next.deadline_time) : null;
+  const auto: Phase = v.current && !v.current.finished ? 'live' : v.current?.finished && nextAt && nextAt - Date.now() > 48 * 3600_000 ? 'after' : 'before';
+  // للتجربة بس: localStorage fpl.phase = live/after/before
+  const forced = localStorage.getItem('fpl.phase');
+  const phase: Phase = forced === 'live' || forced === 'after' || forced === 'before' ? forced : auto;
+  const blocks: Record<Block, ComponentChildren> = {
+    countdown: v.next && <Countdown gw={v.next.id} at={v.next.deadline_time} />,
+    live: phase === 'live' && <LiveCard v={v} />,
+    stats: (
       <Stats cols={3} class="card">
         <Stat
           label={`الجولة ${t.event}`}
@@ -597,14 +651,14 @@ export function Home() {
           tone={rankDelta ? (rankDelta > 0 ? 'up' : 'down') : undefined}
         />
       </Stats>
-
-      {v.review && <ReviewCard r={v.review} />}
-      <PlanCard />
-      <Alerts v={v} />
-      <RatingCard team={t} />
-      <LedgerCard />
-      <Squad v={v} />
-
+    ),
+    review: v.review && <ReviewCard r={v.review} />,
+    plan: <PlanCard />,
+    alerts: <Alerts v={v} />,
+    rating: <RatingCard team={t} />,
+    ledger: <LedgerCard />,
+    squad: <Squad v={v} />,
+    money: (
       <Card title="فلوسك وتبديلاتك">
         <Stats>
           <Stat label={`تبديلات مجانية (ج${ft.forEvent})`} value={String(ft.effective)} sub={ft.override !== null ? `يدوي (المحسوب ${ft.computed})` : 'محسوبة من سجلّك'} />
@@ -630,67 +684,93 @@ export function Home() {
           {!t.chipsLeft.length && !t.chipsUsed.length && <span class="text-sm text-mute">مفيش</span>}
         </div>
       </Card>
-
-      {leagues.length > 0 && (
-        <Card title="دورياتي" flush action={<CardLink onClick={() => navigate('/league')}>الترتيب لايف</CardLink>}>
-          <ul class="divide-y divide-line border-t border-line">
-            {leagues.map((l) => {
-              const moved = l.lastRank && l.rank && l.lastRank !== l.rank ? (l.rank < l.lastRank ? 'up' : 'dn') : null;
-              return (
-                <li key={l.id}>
+    ),
+    leagues: (
+      <>
+        {leagues.length > 0 && (
+          <Card title="دورياتي" flush action={<CardLink onClick={() => navigate('/league')}>الترتيب لايف</CardLink>}>
+            <ul class="divide-y divide-line border-t border-line">
+              {leagues.map((l) => {
+                const moved = l.lastRank && l.rank && l.lastRank !== l.rank ? (l.rank < l.lastRank ? 'up' : 'dn') : null;
+                return (
+                  <li key={l.id}>
+                    <Row
+                      onClick={() => navigate(`/league?id=${l.id}`)}
+                      icon={<IconTile icon="trophy" tone="cyan" />}
+                      title={
+                        <span class="block truncate font-semibold">
+                          <bdi>{l.name}</bdi>
+                        </span>
+                      }
+                      sub={l.size ? `${fmt(l.size)} فريق` : undefined}
+                      end={
+                        <span class="flex items-center gap-1 font-bold">
+                          {moved && <Icon name={moved} class={`h-3.5 w-3.5 ${moved === 'up' ? 'text-brand' : 'text-bad'}`} stroke={2.6} />}
+                          <bdi class="ltr">
+                            {fmt(l.rank)}
+                            <span class="text-sm font-normal text-mute">/{fmt(l.size)}</span>
+                          </bdi>
+                        </span>
+                      }
+                      chevron
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        )}
+      </>
+    ),
+    watch: (
+      <>
+        {v.watchlist.length > 0 && (
+          <Card title="قايمة المتابعة" flush>
+            <ul class="divide-y divide-line border-t border-line">
+              {v.watchlist.map((p) => (
+                <li key={p.id}>
                   <Row
-                    onClick={() => navigate(`/league?id=${l.id}`)}
-                    icon={<IconTile icon="trophy" tone="cyan" />}
+                    onClick={() => navigate(`/player?id=${p.id}`)}
                     title={
-                      <span class="block truncate font-semibold">
-                        <bdi>{l.name}</bdi>
+                      <span class="flex items-center gap-1.5 font-semibold">
+                        <Name>{p.web_name}</Name>
+                        <TeamTag>{v.teams[p.team] ?? ''}</TeamTag>
                       </span>
                     }
-                    sub={l.size ? `${fmt(l.size)} فريق` : undefined}
                     end={
-                      <span class="flex items-center gap-1 font-bold">
-                        {moved && <Icon name={moved} class={`h-3.5 w-3.5 ${moved === 'up' ? 'text-brand' : 'text-bad'}`} stroke={2.6} />}
-                        <bdi class="ltr">
-                          {fmt(l.rank)}
-                          <span class="text-sm font-normal text-mute">/{fmt(l.size)}</span>
-                        </bdi>
+                      <span class="flex items-center gap-2">
+                        {statusBadge(p)}
+                        <Money v={p.now_cost} class="font-semibold" />
                       </span>
                     }
                     chevron
                   />
                 </li>
-              );
-            })}
-          </ul>
-        </Card>
-      )}
+              ))}
+            </ul>
+          </Card>
+        )}
+      </>
+    ),
+  };
+  const order = ORDER[phase];
 
-      {v.watchlist.length > 0 && (
-        <Card title="قايمة المتابعة" flush>
-          <ul class="divide-y divide-line border-t border-line">
-            {v.watchlist.map((p) => (
-              <li key={p.id}>
-                <Row
-                  onClick={() => navigate(`/player?id=${p.id}`)}
-                  title={
-                    <span class="flex items-center gap-1.5 font-semibold">
-                      <Name>{p.web_name}</Name>
-                      <TeamTag>{v.teams[p.team] ?? ''}</TeamTag>
-                    </span>
-                  }
-                  end={
-                    <span class="flex items-center gap-2">
-                      {statusBadge(p)}
-                      <Money v={p.now_cost} class="font-semibold" />
-                    </span>
-                  }
-                  chevron
-                />
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+  return (
+    <Page>
+      <PageHeader
+        title={t.name}
+        sub={
+          <>
+            <bdi>{t.manager}</bdi> · الجولة {t.event}
+          </>
+        }
+        actions={<IconBtn icon="refresh" label="تحديث" onClick={load} busy={busy} />}
+      />
+
+      {err && <ErrorBox onRetry={load}>{err}</ErrorBox>}
+      {order.map((k) => (
+        <Fragment key={k}>{blocks[k]}</Fragment>
+      ))}
 
       <Updated at={res.at} offline={res.offline} />
     </Page>

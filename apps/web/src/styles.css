@@ -188,28 +188,6 @@ body {
   grid-column: span 2;
 }
 
-/* الملعب: تشكيلة زي FPL */
-.pitch {
-  position: relative;
-  overflow: hidden;
-  background:
-    radial-gradient(circle at 50% 100%, transparent 52px, rgb(255 255 255 / 0.16) 53px, rgb(255 255 255 / 0.16) 54px, transparent 55px),
-    linear-gradient(to bottom, transparent calc(100% - 1px), rgb(255 255 255 / 0.16) 0) 0 0 / 100% 100%,
-    repeating-linear-gradient(to bottom, #13704a 0, #13704a 44px, #11663f 44px, #11663f 88px);
-}
-.pitch::before {
-  content: '';
-  position: absolute;
-  inset-inline: 22%;
-  top: -1px;
-  height: 46px;
-  border: 1px solid rgb(255 255 255 / 0.16);
-  border-top: 0;
-}
-.pitch > * {
-  position: relative;
-}
-
 /* <details> من غير المثلث الافتراضي */
 summary {
   list-style: none;

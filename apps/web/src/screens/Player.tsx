@@ -44,7 +44,7 @@ export function Player() {
     setSum(null);
     cachedGet<Summary>(`/api/fpl/element-summary/${id}/`)
       .then((r) => setSum(r.data))
-      .catch(() => setErr('مش قادر أجيب تاريخ اللاعب من FPL'));
+      .catch(() => setErr('حصلت مشكلة في تحميل تاريخ اللاعب من FPL'));
   }, [id]);
 
   const r = a.model?.players.find((x) => row.id(x) === id);
@@ -138,7 +138,7 @@ export function Player() {
             {row.epNext(r) > 0 && <p>توقع FPL الرسمي للجاية {r1(row.epNext(r))}</p>}
           </div>
           <Help label="الألوان معناها إيه؟">
-            <p>لون الخصم = سهولة الماتش للهجوم: أخضر سهل، وأحمر صعب. الحروف الكبيرة = في ملعبه، والصغيرة = برّه.</p>
+            <p>لون الخصم = سهولة الماتش للهجوم: أخضر سهل، وأحمر صعب. الحروف الكبيرة = في ملعبه، والصغيرة = خارج ملعبه.</p>
           </Help>
         </Card>
       )}
@@ -172,13 +172,13 @@ export function Player() {
           <p class={`mt-3 flex items-center gap-2 text-sm font-semibold ${s.pricePct >= 70 ? 'text-brand' : s.pricePct <= -70 ? 'text-bad' : 'text-mute'}`}>
             <Icon name={s.pricePct >= 70 ? 'trendUp' : s.pricePct <= -70 ? 'trendDown' : 'minus'} class="h-5 w-5" />
             {s.pricePct >= 100
-              ? 'غالبًا هيغلى الليلة'
+              ? 'سعره غالبًا هيزيد الليلة'
               : s.pricePct <= -100
-                ? 'غالبًا هيرخص الليلة'
+                ? 'سعره غالبًا هيقل الليلة'
                 : s.pricePct >= 70
-                  ? `قرّب يغلى (${s.pricePct}%)`
+                  ? `سعره قرّب يزيد (${s.pricePct}%)`
                   : s.pricePct <= -70
-                    ? `قرّب يرخص (${Math.abs(s.pricePct)}%)`
+                    ? `سعره قرّب يقل (${Math.abs(s.pricePct)}%)`
                     : `السعر ثابت الليلة غالبًا (${s.pricePct}%)`}
           </p>
         </Card>

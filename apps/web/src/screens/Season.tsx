@@ -88,7 +88,7 @@ function RankChart(p: { gws: SeasonGw[]; sel: number | null; onSel: (gw: number)
   );
 }
 
-/** نقط كل جولة (بعد الخصم) ومتوسط اللعيبة كلهم كخط رمادي */
+/** نقط كل جولة (بعد الخصم) ومتوسط اللاعبين كلهم كخط رمادي */
 function PointsChart(p: { gws: SeasonGw[]; sel: number | null; onSel: (gw: number) => void }) {
   const H = 150;
   const pad = { l: 8, r: 8, t: 14, b: 18 };
@@ -158,7 +158,7 @@ export function Season() {
         setPicks(pk);
         setData(full);
       } catch {
-        setErr('مش قادر أجيب بيانات الموسم');
+        setErr('حصلت مشكلة في تحميل بيانات الموسم');
       }
     })();
     playerMeta().then(setMeta).catch(() => {});
@@ -201,11 +201,11 @@ export function Season() {
             <Tile label="أقل جولة" value={s.worstGw ? s.worstGw.points - s.worstGw.hits : '-'} hint={s.worstGw ? `الجولة ${s.worstGw.gw}` : undefined} />
           </Stats>
 
-          <Card title="الترتيب العام" sub="فوق = أحسن · دوس على أي جولة للتفاصيل">
+          <Card title="الترتيب العام" sub="فوق = أحسن · اضغط على أي جولة للتفاصيل">
             <RankChart gws={s.gws} sel={sel} onSel={setSel} />
           </Card>
 
-          <Card title="نقطك كل جولة" sub="بعد الخصم، قدام متوسط كل اللعيبة">
+          <Card title="نقطك كل جولة" sub="بعد الخصم، قدام متوسط كل اللاعبين">
             <PointsChart gws={s.gws} sel={sel} onSel={setSel} />
             <div class="mt-2 flex flex-wrap items-center gap-3 text-xs text-mute">
               <span class="inline-flex items-center gap-1">

@@ -33,7 +33,7 @@ export function Model() {
   return (
     <Page>
       <PageHeader title="دقة الموديل" sub="توقعنا كل جولة من اللي قبلها بس، وقارنّا بالحقيقة" back />
-      {err && <ErrorBox>مش قادر أحسب: {err}</ErrorBox>}
+      {err && <ErrorBox>حصلت مشكلة في الحساب: {err}</ErrorBox>}
       {!r && !err && (
         <>
           <Note>بحسب الـ backtest على موبايلك…</Note>
@@ -76,9 +76,9 @@ export function Model() {
             <div class="px-4 pb-3">
               <Help>
                 <p>الغلط (متوسط الغلط) وRMSE: الأقل أحسن.</p>
-                <p>الترتيب (Spearman): قد إيه الموديل بيرتب اللعيبة صح، والأعلى أحسن.</p>
+                <p>الترتيب (Spearman): قد إيه الموديل بيرتب اللاعبين صح، والأعلى أحسن.</p>
                 <p>أعلى 20: متوسط النقط الحقيقية لأعلى 20 لاعب في التوقع.</p>
-                <p>اللعيبة المحسوبة: اللي بدأت ماتش في آخر 3 جولات.</p>
+                <p>اللاعبين المحسوبين: اللي بدأوا ماتش في آخر 3 جولات.</p>
               </Help>
             </div>
           </Card>
@@ -108,7 +108,7 @@ export function Model() {
             </div>
           </Card>
 
-          <Card title="المعايرة" sub="لما الموديل يقول X نقطة، اللعيبة جابت كام في المتوسط؟" flush>
+          <Card title="المعايرة" sub="لما الموديل يقول X نقطة، اللاعبين بيجيبوا كام في المتوسط؟" flush>
             <table class="w-full text-center text-sm">
               <thead class="border-y border-line bg-card2">
                 <tr>
@@ -138,7 +138,7 @@ export function Model() {
       )}
 
       {r && !r.pending && (
-        <Card title="قدام توقعات FPL الرسمية" sub="ep_next اللي في الأبلكيشن الرسمي" flush={!!r.vsFpl?.length}>
+        <Card title="قدام توقعات FPL الرسمية" sub="ep_next اللي في تطبيق FPL" flush={!!r.vsFpl?.length}>
           {r.vsFpl?.length ? (
             <>
               {(() => {

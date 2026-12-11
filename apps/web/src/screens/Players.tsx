@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { PlayerRow, PlayerStats } from '@fpl/core';
 import { cachedGet } from '../api';
 import { useAnalysis } from '../brain';
-import { getCompare, POS_EN, price, r1, row, setCompare, sum, toggleCompare } from '../analysisUi';
+import { getCompare, POS_SHORT, price, r1, row, setCompare, sum, toggleCompare } from '../analysisUi';
 import { navigate, useRoute } from '../router';
 import type { TeamView } from '../types';
 import { Badge, Btn, Card, ErrorBox, Icon, Money, Note, Page, PageHeader, Pill, ScrollRow, Select, Skeleton, TeamTag, Updated } from '../ui';
@@ -31,8 +31,8 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: 'points', label: 'النقط' },
   { key: 'owned', label: 'الملكية' },
   { key: 'net', label: 'صافي الشرا الجولة دي' },
-  { key: 'rise', label: 'هيغلى الليلة' },
-  { key: 'fall', label: 'هيرخص الليلة' },
+  { key: 'rise', label: 'سعره هيزيد الليلة' },
+  { key: 'fall', label: 'سعره هيقل الليلة' },
   { key: 'price', label: 'السعر' },
 ];
 
@@ -132,7 +132,7 @@ export function Players() {
 
   return (
     <Page>
-      <PageHeader title="كل اللعيبة" back />
+      <PageHeader title="كل اللاعبين" back />
 
       <div class="relative">
         <Icon name="search" class="pointer-events-none absolute start-3 top-1/2 h-5 w-5 -translate-y-1/2 text-mute" />
@@ -148,7 +148,7 @@ export function Players() {
       <ScrollRow>
         {[0, 1, 2, 3, 4].map((p) => (
           <Pill key={p} on={f.pos === p} onClick={() => set({ pos: p })}>
-            {p ? POS_EN[p] : 'الكل'}
+            {p ? POS_SHORT[p] : 'الكل'}
           </Pill>
         ))}
         <span class="w-px shrink-0 self-stretch bg-line" />
@@ -248,7 +248,7 @@ export function Players() {
                         {stt !== 'a' && <span class={`h-2 w-2 shrink-0 rounded-full ${stt === 'd' ? 'bg-warn' : 'bg-bad'}`} />}
                       </span>
                       <span class="flex items-center gap-1.5 text-xs text-mute">
-                        <span class="ltr">{POS_EN[row.type(r)]}</span>·<Money v={row.price(r)} />·<span class="ltr">{row.owned(r).toFixed(1)}%</span>
+                        <span>{POS_SHORT[row.type(r)]}</span>·<Money v={row.price(r)} />·<span class="ltr">{row.owned(r).toFixed(1)}%</span>
                       </span>
                     </span>
                     <span class="ltr w-14 shrink-0 text-center">

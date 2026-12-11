@@ -149,7 +149,7 @@ export function TryPitch(p: { res: RatingResult; team: TeamSummary; teams: Recor
   if (!view.ready || !view.lineup)
     return (
       <Card title="جرّب على الملعب">
-        <p class="text-sm text-mute">التجربة محتاجة تقييم فريقك يتحسب الأول. دوس ↻ فوق.</p>
+        <p class="text-sm text-mute">التجربة محتاجة تقييم فريقك يتحسب الأول. اضغط ↻ فوق.</p>
       </Card>
     );
 
@@ -191,7 +191,7 @@ export function TryPitch(p: { res: RatingResult; team: TeamSummary; teams: Recor
       <Card
         title={
           <span>
-            جرّب على الملعب <span class="text-xs font-normal text-mute">تجربة ليك بس</span>
+            جرّب على الملعب <span class="text-xs font-normal text-mute">تجربة ليك وحدك</span>
           </span>
         }
       >
@@ -212,7 +212,7 @@ export function TryPitch(p: { res: RatingResult; team: TeamSummary; teams: Recor
           </div>
         ) : (
           <p class="text-sm text-mute">
-            دوس على أي لاعب وشوف البدايل وكل واحد هيعلّي تقييمك ولا هينزّله. اللي عليهم <span class="font-semibold text-warn">أصفر</span> هما نقط ضعفك.
+            اضغط على أي لاعب وشوف البدايل وتأثير كل واحد على تقييمك. اللاعبين اللي عليهم علامة <span class="font-semibold text-warn">أصفر</span> هما نقط ضعفك.
           </p>
         )}
         {last && (
@@ -240,7 +240,7 @@ export function TryPitch(p: { res: RatingResult; team: TeamSummary; teams: Recor
 
         <Pitch rows={layout.rows.map((row) => row.map(spot))} bench={layout.bench.map(spot)} />
         <p class="mt-2 text-xs text-mute">
-          الخطة {layout.formation} · الرقم تحت الاسم = متوقعه في الجولة {res.gws[0]} · C = الكابتن · V = النايب · <span class="text-warn">!</span> = نقطة ضعف · <span class="text-brand">↑</span> = دخل في التجربة
+          التشكيل {layout.formation} · الرقم تحت الاسم = نقطه المتوقعة في الجولة {res.gws[0]} · C = الكابتن · V = النايب · <span class="text-warn">!</span> = نقطة ضعف · <span class="text-brand">↑</span> = دخل في التجربة
           {lu !== view.lineup && <> · الأساسيين والبنش والكابتن زي ما كانوا في ديدلاين الجولة {team.event}، واللي بيدخل بياخد مكان اللي خرج</>}
         </p>
 

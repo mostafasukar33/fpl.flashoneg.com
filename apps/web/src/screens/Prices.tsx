@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { sellingPrice, type PlayerRow, type PlayerStats } from '@fpl/core';
 import { cachedGet } from '../api';
 import { useAnalysis } from '../brain';
-import { POS_EN, price, row } from '../analysisUi';
+import { POS_SHORT, price, row } from '../analysisUi';
 import { navigate } from '../router';
 import type { TeamView } from '../types';
 import { Badge, cairo, Card, ErrorBox, Icon, Money, Note, Page, PageHeader, Skeleton, Stat, Stats, TeamTag, Updated } from '../ui';
@@ -24,7 +24,7 @@ function PRow(p: { r: PlayerRow; s: PlayerStats; team: (id: number) => string; m
             {p.mine && <Icon name="star" fill class="h-3.5 w-3.5 shrink-0 text-warn" />}
           </span>
           <span class="block text-xs text-mute">
-            <bdi class="ltr">{POS_EN[row.type(p.r)]}</bdi> · <Money v={row.price(p.r)} /> · <bdi class="ltr">{row.owned(p.r).toFixed(1)}%</bdi>
+            <span>{POS_SHORT[row.type(p.r)]}</span> · <Money v={row.price(p.r)} /> · <bdi class="ltr">{row.owned(p.r).toFixed(1)}%</bdi>
           </span>
           {p.extra && <span class="mt-0.5 block text-xs text-warn">{p.extra}</span>}
         </span>
@@ -66,7 +66,7 @@ export function Prices() {
     const now = row.price(r);
     const after = sellingPrice(p.purchase, now + (s.pricePct > 0 ? 1 : -1));
     const diff = after - p.sell;
-    if (diff === 0) return s.pricePct > 0 ? 'لو غلي، فلوس بيعك مش هتزيد (محتاج يغلى مرتين)' : undefined;
+    if (diff === 0) return s.pricePct > 0 ? 'لو سعره زاد، فلوس بيعك مش هتزيد (لازم يزيد مرتين)' : undefined;
     return `لو ${s.pricePct > 0 ? 'غلي' : 'رخص'}: فلوس بيعك تبقى \u2066£${price(after)}\u2069 (\u2066${diff > 0 ? '+' : '−'}${price(Math.abs(diff))}\u2069)`;
   };
 
@@ -129,8 +129,8 @@ export function Prices() {
       )}
       {all.length > 0 && (
         <>
-          <List title="هيغلى أو قرّب" icon="trendUp" tone="text-brand" items={rising} empty="مفيش حد قريب يغلى الليلة." />
-          <List title="هيرخص أو قرّب" icon="trendDown" tone="text-bad" items={falling} empty="مفيش حد قريب يرخص الليلة." />
+          <List title="سعرهم هيزيد (أو قرّب)" icon="trendUp" tone="text-brand" items={rising} empty="مفيش لاعب سعره قرّب يزيد الليلة." />
+          <List title="سعرهم هيقل (أو قرّب)" icon="trendDown" tone="text-bad" items={falling} empty="مفيش لاعب سعره قرّب يقل الليلة." />
           <List title="اتغيروا من أول الجولة" icon="swap" tone="text-mute" items={changed} empty="مفيش تغييرات أسعار من أول الجولة." max={30} />
         </>
       )}

@@ -30,7 +30,7 @@ export function Inbox(p: { focus: number | null; onRead: (n: number) => void }) 
         p.onRead(r.data.unread);
         if (p.focus) setTimeout(() => document.getElementById(`n${p.focus}`)?.scrollIntoView({ block: 'center' }), 100);
       })
-      .catch(() => setErr('مش قادر أجيب الإشعارات دلوقتي'));
+      .catch(() => setErr('حصلت مشكلة في تحميل الإشعارات'));
   }, []);
 
   async function markAll() {

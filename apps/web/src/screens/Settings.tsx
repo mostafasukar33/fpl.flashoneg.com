@@ -31,7 +31,7 @@ function Watchlist(p: { ids: number[]; known: Record<number, Lite | PlayerSlim>;
       const b = await api<{ elements: Lite[]; teams: { id: number; short_name: string }[] }>('GET', '/api/fpl/bootstrap-static/');
       setAll(b.elements.map((e) => ({ id: e.id, web_name: e.web_name, team: e.team, element_type: e.element_type, now_cost: e.now_cost })));
     } catch {
-      setErr('مش قادر أحمّل قايمة اللعيبة دلوقتي');
+      setErr('حصلت مشكلة في تحميل قايمة اللاعبين');
     } finally {
       setLoading(false);
     }
@@ -57,7 +57,7 @@ function Watchlist(p: { ids: number[]; known: Record<number, Lite | PlayerSlim>;
           })}
         </ul>
       ) : (
-        <p class="mb-3 text-sm text-mute">{p.empty ?? 'ضيف لعيبة ناوي تشتريهم: هيوصلك لو سعرهم هيعلى أو حالتهم اتغيرت.'}</p>
+        <p class="mb-3 text-sm text-mute">{p.empty ?? 'ضيف لاعبين ناوي تشتريهم: هيوصلك لو سعرهم هيزيد أو حالتهم اتغيرت.'}</p>
       )}
       <div class="relative">
       <Icon name="search" class="pointer-events-none absolute start-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-mute" />
@@ -71,7 +71,7 @@ function Watchlist(p: { ids: number[]; known: Record<number, Lite | PlayerSlim>;
         class="min-h-11 w-full rounded-xl border border-line bg-card2 ps-9 pe-3 outline-none focus:border-brand disabled:opacity-50"
       />
       </div>
-      {loading && <p class="mt-2 text-xs text-mute">بيحمّل قايمة اللعيبة…</p>}
+      {loading && <p class="mt-2 text-xs text-mute">بيحمّل قايمة اللاعبين…</p>}
       {err && <ErrorBox>{err}</ErrorBox>}
       {results.length > 0 && (
         <ul class="fade-in mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line">
@@ -155,7 +155,7 @@ export function Settings() {
         setSubscribed(r.data.subscribed);
         setTeamInput(String(r.data.settings.teamId ?? ''));
       })
-      .catch(() => setErr('مش قادر أجيب الإعدادات'));
+      .catch(() => setErr('حصلت مشكلة في تحميل الإعدادات'));
     cachedGet<TeamView>('/api/team').then((r) => !r.data.pending && setTeam(r.data)).catch(() => {});
     hasSubscription().then((h) => h && setSubscribed(true));
   }, []);
@@ -323,7 +323,7 @@ export function Settings() {
           ]}
         />
         <Help label="الفرق بينهم إيه؟">
-          <p>المساعد بيقترح -4 لو مكسبها على 6 جولات أكبر من 4 نقط + هامش: آمن 3، ومتوازن 0.75، وجريء 0.5. والآمن كمان بيبعد عن اللعيبة اللي مش مضمون يلعبوا.</p>
+          <p>المساعد بيقترح -4 لو مكسبها على 6 جولات أكبر من 4 نقط + هامش: آمن 3، ومتوازن 0.75، وجريء 0.5. والآمن كمان بيبعد عن اللاعبين اللي مش مضمون يلعبوا.</p>
         </Help>
 
         <div class="mt-4 flex items-center justify-between gap-2 border-t border-line pt-4">
@@ -347,21 +347,21 @@ export function Settings() {
             متبيعش دول
           </span>
         </SubHead>
-        <Watchlist ids={s.plan.locked} known={known} teams={team?.teams ?? {}} max={15} empty="لعيبة مش عايز المساعد يقترح تبيعهم." onChange={(ids) => update({ plan: { ...s.plan, locked: ids } })} />
+        <Watchlist ids={s.plan.locked} known={known} teams={team?.teams ?? {}} max={15} empty="لاعبين مش عايز المساعد يقترح تبيعهم." onChange={(ids) => update({ plan: { ...s.plan, locked: ids } })} />
         <SubHead class="mt-5 mb-2">
           <span class="inline-flex items-center gap-1.5 text-sm text-ink">
             <Icon name="ban" class="h-4 w-4 text-bad" />
             متشتريش دول
           </span>
         </SubHead>
-        <Watchlist ids={s.plan.banned} known={known} teams={team?.teams ?? {}} max={15} empty="لعيبة مش عايزهم في أي اقتراح." onChange={(ids) => update({ plan: { ...s.plan, banned: ids } })} />
+        <Watchlist ids={s.plan.banned} known={known} teams={team?.teams ?? {}} max={15} empty="لاعبين مش عايزهم في أي اقتراح." onChange={(ids) => update({ plan: { ...s.plan, banned: ids } })} />
       </Card>
 
       <Card title="التبديلات المجانية">
         {ft ? (
           <>
             <p class="mb-2 text-sm text-mute">
-              المحسوب من سجلّك للجولة {ft.forEvent}: <b class="text-ink">{ft.computed}</b>. لو الرقم في الأبلكيشن الرسمي مختلف، اختار الصح:
+              المحسوب من سجلّك للجولة {ft.forEvent}: <b class="text-ink">{ft.computed}</b>. لو الرقم في تطبيق FPL مختلف، اختار الصح:
             </p>
             <div class="grid grid-cols-6 gap-2">
               {[0, 1, 2, 3, 4, 5].map((n) => {

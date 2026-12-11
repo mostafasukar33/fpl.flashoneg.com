@@ -7,14 +7,14 @@ import { APP_VERSION } from '../version';
 
 const JOB_AR: Record<string, string> = {
   deliver: 'إرسال الإشعارات',
-  bootstrap: 'بيانات اللعيبة (bootstrap)',
+  bootstrap: 'بيانات اللاعبين (bootstrap)',
   teams: 'بيانات الفريق',
   eventStatus: 'حالة الجولة',
   fixtures: 'الماتشات',
   deadline: 'تذكير الديدلاين',
   report: 'تقرير الجولة',
-  allPlayers: 'كل اللعيبة',
-  history: 'تاريخ اللعيبة',
+  allPlayers: 'كل اللاعبين',
+  history: 'تاريخ اللاعبين',
   model: 'حساب الموديل',
   plan: 'حساب الخطة',
   rivals: 'فرق المنافسين',
@@ -47,7 +47,7 @@ export function Status() {
     const load = () =>
       cachedGet<StatusView>('/api/status')
         .then(setRes)
-        .catch(() => setErr('مش قادر أجيب حالة النظام'));
+        .catch(() => setErr('حصلت مشكلة في تحميل حالة النظام'));
     load();
     const t = setInterval(load, 30_000);
     return () => clearInterval(t);
@@ -101,7 +101,7 @@ export function Status() {
           <Row label="الديدلاين الجاي">{s.engine.nextDeadline ? `الجولة ${s.engine.nextDeadline.gw} · ${cairo(s.engine.nextDeadline.at)}` : '-'}</Row>
           <Row label="التذكيرات اللي اتبعتت">{reminders.length ? reminders.map(([k]) => k.replace('deadline24:', '24س ج').replace('deadline2:', 'ساعتين ج')).join('، ') : 'لسه'}</Row>
           <Row label="آخر تقرير جولة">{s.engine.reportedGw ? `الجولة ${s.engine.reportedGw}` : 'لسه'}</Row>
-          <Row label="لعيبة متابَعين">{s.counts.trackedPlayers}</Row>
+          <Row label="لاعبين متابَعين">{s.counts.trackedPlayers}</Row>
         </Rows>
       </Card>
 
@@ -142,7 +142,7 @@ export function Status() {
           <div class="text-sm">
             <div class="ltr text-start font-semibold text-bad">{s.errors.lastError.message}</div>
             <div class="mt-1 text-xs text-mute">
-              {JOB_AR[s.errors.lastError.job] ?? s.errors.lastError.job} · {ago(s.errors.lastError.at, s.now)} · فشل ورا بعض: {s.errors.consecutiveFailures}
+              {JOB_AR[s.errors.lastError.job] ?? s.errors.lastError.job} · {ago(s.errors.lastError.at, s.now)} · مرات فشل متتالية: {s.errors.consecutiveFailures}
             </div>
           </div>
         ) : (

@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { useState } from 'preact/hooks';
 import { CAIRO_TZ, ratingBand } from '@fpl/core';
 import { goBack } from './router';
 
@@ -171,6 +172,36 @@ export function Card(p: { title?: ComponentChildren; sub?: ComponentChildren; id
         </header>
       )}
       {p.children}
+    </section>
+  );
+}
+
+/**
+ * كارت مطوي: العنوان وسطر صغير تحته باينين، والتفاصيل بتفتح لما تضغط.
+ * بيفتكر اختيارك (مفتوح ولا مقفول) بالـ id، عشان اللي بيحب يشوفه على طول يلاقيه مفتوح.
+ * المحتوى مبيتعملش قبل ما يتفتح، فمفيش تحميل على الفاضي.
+ */
+export function Fold(p: { id: string; title: ComponentChildren; sub?: ComponentChildren; end?: ComponentChildren; open?: boolean; children: ComponentChildren; class?: string }) {
+  const key = `fpl.fold.${p.id}`;
+  const [open, setOpen] = useState(() => {
+    const v = localStorage.getItem(key);
+    return v === null ? !!p.open : v === '1';
+  });
+  const toggle = () => {
+    setOpen(!open);
+    localStorage.setItem(key, open ? '0' : '1');
+  };
+  return (
+    <section id={p.id} class={`card scroll-mt-24 overflow-hidden rounded-2xl border border-line bg-card ${p.class ?? ''}`}>
+      <button type="button" class="row-press flex min-h-14 w-full items-center gap-3 px-4 py-3 text-start" aria-expanded={open} onClick={toggle}>
+        <span class="min-w-0 flex-1">
+          <span class="block text-base font-bold leading-snug text-ink">{p.title}</span>
+          {p.sub && <span class="block text-xs text-mute">{p.sub}</span>}
+        </span>
+        {p.end}
+        <Icon name="down" class={`h-4 w-4 shrink-0 text-faint transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && <div class="fade-in border-t border-line">{p.children}</div>}
     </section>
   );
 }
@@ -390,7 +421,7 @@ export function Btn(p: {
   );
 }
 
-/** لينك برّه الأبلكيشن (الأبلكيشن الرسمي مثلًا) بشكل زرار */
+/** لينك برّه الأبلكيشن (تطبيق FPL مثلًا) بشكل زرار */
 export function LinkBtn(p: { href: string; children: ComponentChildren; kind?: 'primary' | 'ghost'; class?: string }) {
   const cls = p.kind === 'ghost' ? 'border border-line bg-card2 text-ink font-semibold' : 'bg-brand text-onbrand font-bold';
   return (
@@ -517,7 +548,7 @@ export function Note(p: { children: ComponentChildren; kind?: 'ok' | 'warn' | 'i
   );
 }
 
-/** شرح مطوي: "إزاي بنحسبها؟" بيفتح لما تدوس، بدل فقرات رمادي طويلة تحت كل كارت */
+/** شرح مطوي: "إزاي بنحسبها؟" بيفتح لما تضغط، بدل فقرات رمادي طويلة تحت كل كارت */
 export function Help(p: { children: ComponentChildren; label?: ComponentChildren; class?: string }) {
   return (
     <details class={`group mt-3 ${p.class ?? ''}`}>
@@ -562,75 +593,6 @@ export function Range(p: { r: [number, number] | null | undefined; label?: (lo: 
         </Badge>
       )}
     </span>
-  );
-}
-
-/* ───────────────────────── الملعب ───────────────────────── */
-
-export interface PitchPlayer {
-  id: number;
-  name: string;
-  /** كود الفريق على التيشيرت */
-  team?: string;
-  /** السطر اللي تحت الاسم (النقط المتوقعة مثلًا) */
-  sub?: ComponentChildren;
-  cap?: 'C' | 'V' | 'TC';
-  /** باهت (مش هيلعب / بنش) */
-  dim?: boolean;
-  /** علامة على التيشيرت (إصابة أو شك) */
-  flag?: 'warn' | 'bad';
-  onClick?: () => void;
-}
-
-function Shirt(p: { pl: PitchPlayer; light?: boolean }) {
-  const pl = p.pl;
-  const Tag = pl.onClick ? 'button' : 'div';
-  return (
-    <Tag
-      type={pl.onClick ? 'button' : undefined}
-      onClick={pl.onClick}
-      class={`${pl.onClick ? 'press' : ''} flex min-w-0 max-w-[76px] flex-1 flex-col items-center ${pl.dim ? 'opacity-55' : ''}`}
-    >
-      <span class="relative">
-        <svg viewBox="0 0 24 24" class="h-10 w-10 drop-shadow" aria-hidden="true">
-          <path d={ICONS.shirt} fill={p.light ? '#e5e7eb' : '#f8fafc'} stroke="rgb(0 0 0 / .25)" stroke-width="0.6" stroke-linejoin="round" />
-        </svg>
-        {pl.team && <span class="ltr absolute inset-x-0 top-[15px] text-center text-[9px] font-bold tracking-tight text-slate-800">{pl.team}</span>}
-        {pl.cap && <CapBadge v={pl.cap} class="absolute -end-2 -top-1 ring-2 ring-[#13704a]" />}
-        {pl.flag && <span class={`absolute -start-1 top-0 h-3 w-3 rounded-full ring-2 ring-[#13704a] ${pl.flag === 'bad' ? 'bg-bad' : 'bg-warn'}`} />}
-      </span>
-      <span dir="ltr" class={`mt-0.5 w-full truncate rounded-t-md bg-[#0b1a12]/85 px-1 text-center font-semibold leading-5 text-white ${pl.name.length > 10 ? 'text-[11px]' : 'text-[12px]'}`}>
-        {pl.name}
-      </span>
-      {pl.sub !== undefined && <span class="w-full truncate rounded-b-md bg-white/90 px-1 text-center text-[12px] font-bold leading-5 text-slate-900">{pl.sub}</span>}
-    </Tag>
-  );
-}
-
-/** تشكيلة على الملعب: صفوف (حارس، دفاع، وسط، هجوم)، والبنش تحت */
-export function Pitch(p: { rows: PitchPlayer[][]; bench?: PitchPlayer[]; benchLabel?: ComponentChildren; class?: string }) {
-  return (
-    <div class={`overflow-hidden rounded-xl ${p.class ?? ''}`}>
-      <div class="pitch space-y-3 px-1 py-4">
-        {p.rows.map((r, i) => (
-          <div key={i} class="flex justify-center gap-1">
-            {r.map((pl) => (
-              <Shirt key={pl.id} pl={pl} />
-            ))}
-          </div>
-        ))}
-      </div>
-      {p.bench && p.bench.length > 0 && (
-        <div class="bg-[#0d4f33] px-1 pt-2 pb-3">
-          <p class="mb-1.5 text-center text-[12px] font-semibold text-white/70">{p.benchLabel ?? 'البنش'}</p>
-          <div class="flex justify-center gap-1">
-            {p.bench.map((pl) => (
-              <Shirt key={pl.id} pl={pl} light />
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
   );
 }
 

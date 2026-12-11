@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { ratingBand, WEAK_LABEL, money, type LineRating, type PlanPlayer, type TeamRating } from '@fpl/core';
 import { useRating } from '../brain';
@@ -5,7 +6,7 @@ import { RecordedBanner } from '../recorded';
 import { TryPitch } from '../sandbox';
 import type { RatingResult, RatingUpgrade } from '../brainTypes';
 import { navigate, useRoute } from '../router';
-import { Badge, bandText, Btn, Card, CardLink, ErrorBox, Help, Icon, IconBtn, Money, Name, Note, Page, PageHeader, PageSkeleton, ScoreRing, Signed, Stat, Stats, SubHead, TeamTag, Updated } from '../ui';
+import { Badge, bandText, Btn, Card, CardLink, ErrorBox, Fold, Help, Icon, IconBtn, Money, Name, Note, Page, PageHeader, PageSkeleton, ScoreRing, Signed, Stat, Stats, SubHead, TeamTag, Updated } from '../ui';
 
 const x1 = (n: number) => n.toFixed(1);
 const POS_LINE: Record<LineRating['pos'], string> = { GKP: 'الحارس', DEF: 'الدفاع', MID: 'الوسط', FWD: 'الهجوم' };
@@ -13,7 +14,7 @@ const BAND_AR = { great: 'ممتاز', good: 'كويس', ok: 'متوسط', poor:
 
 /** أرقام القياس (ب) اللي بتتعرض تحت التقييم عشان تعرف الرقم ده يستاهل قد إيه (من `npm run rating-check`) */
 const RATING_PROOF =
-  'اتجرب على 810 فريق في 3 مواسم قديمة: الفرق اللي في أعلى تلت جابت حوالي 57 نقطة أكتر من أقل تلت في الـ 6 جولات اللي بعدها. بس الرقم تقريبي ومش سحري: بيتنبأ زي مجموع متوقع فريقك بالظبط، مش أحسن منه. الأهم تحت: نقط الضعف والتبديلات.';
+  'اتجرب على 810 فريق في 3 مواسم سابقة: الفرق اللي في أعلى ثلث جابت حوالي 57 نقطة أكتر من أقل ثلث في الـ 6 جولات اللي بعدها. الرقم تقريبي، ودقته زي دقة مجموع النقط المتوقعة لفريقك بالظبط. الأهم منه: نقط الضعف والتبديلات المقترحة.';
 
 function PlayerName(p: { pm: Map<number, PlanPlayer>; id: number; teams: Record<string, string> }) {
   const pl = p.pm.get(p.id);
@@ -44,7 +45,7 @@ function Score(p: { r: TeamRating; exact: boolean; approx?: boolean }) {
         </p>
       )}
       <Stats class="relative mt-4 text-start">
-        <Stat label="متوقع فريقك" value={x1(p.r.teamRaw)} sub="أحسن 11 بالكابتن · 6 جولات" />
+        <Stat label="نقط فريقك المتوقعة" value={x1(p.r.teamRaw)} sub="أحسن 11 بالكابتن · 6 جولات" />
         <Stat label="أحسن فريق بفلوسك" value={x1(p.r.bestRaw)} sub={<>بنفس الـ <Money v={p.r.budget} /></>} />
       </Stats>
       {(!p.exact || p.approx) && (
@@ -58,8 +59,11 @@ function Score(p: { r: TeamRating; exact: boolean; approx?: boolean }) {
 }
 
 function Lines(p: { r: TeamRating }) {
+  const weakest = [...p.r.lines].sort((a, b) => a.score - b.score)[0];
   return (
-    <Card title="الخطوط" sub="كل خط قدام أحسن خط ممكن بنفس فلوسه">
+    <Fold id="rating-lines" title="الخطوط" sub={weakest ? `الأضعف: ${POS_LINE[weakest.pos]} (${Math.round(weakest.score)} من 100)` : undefined}>
+      <div class="p-4">
+      <p class="mb-3 text-xs text-mute">كل خط مقارنة بأحسن خط ممكن بنفس فلوسه.</p>
       <Stats>
         {p.r.lines.map((l) => (
           <div key={l.pos} class="px-3 py-3">
@@ -77,16 +81,17 @@ function Lines(p: { r: TeamRating }) {
         ))}
       </Stats>
       <Help>
-        <p>كل خط قدام أحسن خط ممكن بنفس فلوس الخط (الأساسيين اللي في تشكيلتك، والباقي أرخص لعيبة).</p>
+        <p>فلوس الخط = أسعار الأساسيين اللي في تشكيلتك فيه، والباقي بيتحسب بأرخص لاعبين.</p>
       </Help>
-    </Card>
+      </div>
+    </Fold>
   );
 }
 
 function Weak(p: { r: TeamRating; pm: Map<number, PlanPlayer>; teams: Record<string, string> }) {
   if (!p.r.weak.length) return null;
   return (
-    <Card title="نقط الضعف" sub="النقط اللي بتخسرها في 6 جولات قدام أحسن بديل" flush>
+    <Card title="نقط الضعف" sub="النقط اللي بتخسرها في 6 جولات مقارنة بأحسن بديل" flush>
       <ul class="divide-y divide-line border-t border-line">
         {p.r.weak.map((w) => (
           <li key={w.id} class="flex items-start gap-3 px-4 py-3">
@@ -121,25 +126,39 @@ function Weak(p: { r: TeamRating; pm: Map<number, PlanPlayer>; teams: Record<str
   );
 }
 
+/** عنوان قسم جوه المطوي: الاسم، ورقم على الطرف التاني لو فيه */
+function Sec(p: { title: string; end?: ComponentChildren; children: ComponentChildren }) {
+  return (
+    <div class="px-4 py-3.5">
+      <div class="mb-1.5 flex items-center justify-between gap-2">
+        <h3 class="font-bold">{p.title}</h3>
+        {p.end}
+      </div>
+      {p.children}
+    </div>
+  );
+}
+
 function Details(p: { r: TeamRating; pm: Map<number, PlanPlayer>; teams: Record<string, string>; gws: number[] }) {
   const { r } = p;
   return (
-    <>
+    <Fold id="rating-details" title="البنش والكابتن والماتشات والفلوس" sub={r.captain?.reliant ? 'الكابتن معتمد على لاعب واحد' : undefined}>
+      <div class="divide-y divide-line">
       {r.bench && (
-        <Card title="البنش" action={<span class={`text-2xl font-bold ${bandText(r.bench.score)}`}>{Math.round(r.bench.score)}</span>}>
+        <Sec title="البنش" end={<span class={`text-2xl font-bold ${bandText(r.bench.score)}`}>{Math.round(r.bench.score)}</span>}>
           <p class="text-sm">
             متوقع البنش في الـ 6 جولات {x1(r.bench.pts)} نقطة، وأحسن بنش بنفس فلوسه {x1(r.bench.bestPts)}.
           </p>
-          <p class="mt-1 text-xs text-mute">البنش القوي مش دايمًا أحسن: الفلوس اللي فيه ممكن تبقى في الأساسيين. ده مهم أكتر قبل البنش بوست.</p>
-        </Card>
+          <p class="mt-1 text-xs text-mute">البنش القوي مش دايمًا أفضل، لأن فلوسه ممكن تتصرف على الأساسيين. بيفرق أكتر قبل البنش بوست.</p>
+        </Sec>
       )}
       {r.captain && (
-        <Card title="الكابتن">
+        <Sec title="الكابتن">
           <p class={`text-sm ${r.captain.reliant ? 'text-warn' : ''}`}>
             {r.captain.reliant ? (
-              <>معتمد على لاعب واحد: <PlayerName pm={p.pm} id={r.captain.mainId} teams={p.teams} /> (أحسن من التاني بـ {x1(r.captain.avgGap)} نقطة في المتوسط)</>
+              <>الكابتن معتمد على لاعب واحد: <PlayerName pm={p.pm} id={r.captain.mainId} teams={p.teams} /> (متقدم على اللي بعده بـ {x1(r.captain.avgGap)} نقطة في المتوسط)</>
             ) : (
-              <>الفرق بين أحسن كابتن والتاني {x1(r.captain.avgGap)} نقطة في المتوسط</>
+              <>الفرق بين أحسن كابتن واللي بعده {x1(r.captain.avgGap)} نقطة في المتوسط</>
             )}
           </p>
           <ul class="mt-3 divide-y divide-line text-sm">
@@ -158,39 +177,40 @@ function Details(p: { r: TeamRating; pm: Map<number, PlanPlayer>; teams: Record<
               </li>
             ))}
           </ul>
-        </Card>
+        </Sec>
       )}
       {r.fixtures && (
-        <Card title="الماتشات" action={<span class={`text-2xl font-bold ${r.fixtures.score >= 60 ? "text-brand" : r.fixtures.score >= 45 ? "text-ink" : "text-warn"}`}>{r.fixtures.score}</span>}>
-          <p class="text-sm">سهولة ماتشات أساسيينك في الـ 6 جولات من 100 (50 = متوسط الدوري)</p>
+        <Sec title="الماتشات" end={<span class={`text-2xl font-bold ${r.fixtures.score >= 60 ? 'text-brand' : r.fixtures.score >= 45 ? 'text-ink' : 'text-warn'}`}>{r.fixtures.score}</span>}>
+          <p class="text-sm">سهولة ماتشات الأساسيين في الـ 6 جولات الجاية، من 100 (50 = متوسط الدوري).</p>
           <p class="mt-1 text-xs text-mute">
-            بلانك: {r.fixtures.blanks} (لاعب × جولة) · دبل: {r.fixtures.doubles} · من جدول الصعوبة بتاعنا (الهجوم للوسط والهجوم، والكلين شيت للدفاع والحارس)
+            جولات بلانك: {r.fixtures.blanks} · جولات دبل: {r.fixtures.doubles} (محسوبة لكل لاعب). الصعوبة من جدولنا: قوة الهجوم للوسط والهجوم، وفرصة الكلين شيت للدفاع والحارس.
           </p>
-        </Card>
+        </Sec>
       )}
-      <Card title="الفلوس">
+      <Sec title="الفلوس">
         <Stats>
           <Stat label="قيمة الفريق" value={<Money v={r.money.value} />} />
-          <Stat label="البنك الواقف" value={<Money v={r.money.bank} />} />
-          <Stat label="هيعلوا الليلة" value={<span class="text-brand">{r.money.rising.length}</span>} />
-          <Stat label="هينزلوا الليلة" value={<span class="text-bad">{r.money.falling.length}</span>} />
+          <Stat label="الفلوس في البنك" value={<Money v={r.money.bank} />} />
+          <Stat label="سعرهم هيزيد الليلة" value={<span class="text-brand">{r.money.rising.length}</span>} />
+          <Stat label="سعرهم هيقل الليلة" value={<span class="text-bad">{r.money.falling.length}</span>} />
         </Stats>
         {r.money.falling.length > 0 && (
           <p class="mt-2 text-xs text-mute">
-            هينزل: {r.money.falling.map((id, k) => <span key={id}>{k ? '، ' : ''}<Name>{p.pm.get(id)?.name ?? ''}</Name></span>)}
+            سعرهم هيقل: {r.money.falling.map((id, k) => <span key={id}>{k ? '، ' : ''}<Name>{p.pm.get(id)?.name ?? ''}</Name></span>)}
           </p>
         )}
-      </Card>
-    </>
+      </Sec>
+      </div>
+    </Fold>
   );
 }
 
-const UP_AR: Record<RatingUpgrade['kind'], string> = { one: 'أحسن تبديلة واحدة', two: 'أحسن تبديلتين', hit: 'بـ -4؟' };
+const UP_AR: Record<RatingUpgrade['kind'], string> = { one: 'أحسن تبديلة واحدة', two: 'أحسن تبديلتين', hit: 'بخصم 4 نقط' };
 
 function Upgrades(p: { res: RatingResult; pm: Map<number, PlanPlayer>; teams: Record<string, string> }) {
   if (!p.res.upgrades.length) return null;
   return (
-    <Card title="علّي تقييمك" sub="من المساعد نفسه (نفس حسبة الخطة)" action={<CardLink onClick={() => navigate('/plan')}>الخطة</CardLink>}>
+    <Card title="إزاي تعلّي تقييمك" sub="بنفس حسبة الخطة" action={<CardLink onClick={() => navigate('/plan')}>الخطة</CardLink>}>
       <ul class="space-y-2">
         {p.res.upgrades.map((u) => (
           <li key={u.kind} class="rounded-xl border border-line bg-card2/60 p-3">
@@ -217,13 +237,13 @@ function Upgrades(p: { res: RatingResult; pm: Map<number, PlanPlayer>; teams: Re
               <span class="font-semibold text-brand">
                 <Signed v={u.gain} />
               </span>{' '}
-              نقطة متوقعة على الأفق (بالأوزان)
-              {u.hits > 0 && <> · بعد الـ -{4 * u.hits}: ‎{x1(u.gain - 4 * u.hits)}. المساعد شايفها تستاهل (عدّت الهامش)</>}
+              نقطة متوقعة على 6 جولات
+              {u.hits > 0 && <> · بعد خصم {4 * u.hits}: ‎{x1(u.gain - 4 * u.hits)}، وده كفاية إنها تستحق</>}
             </p>
           </li>
         ))}
       </ul>
-      <p class="mt-2 text-xs text-faint">التبديلتين على فرض إن عندك تبديلتين مجانيتين.</p>
+      <p class="mt-2 text-xs text-faint">اقتراح التبديلتين على فرض إن عندك تبديلتين مجانيتين.</p>
     </Card>
   );
 }
@@ -237,13 +257,22 @@ function Rival(p: { res: RatingResult }) {
     return mine && l.pts - mine.pts >= 1;
   });
   return (
-    <Card title={`قدام ${rank === '1' ? 'الأول' : `رقم ${rank}`}`} sub={<bdi>{rest.join(':')}</bdi>} action={<CardLink onClick={() => navigate(`/rating?id=${entry}`)}>تقييمه</CardLink>}>
+    <Fold
+      id="rating-rival"
+      title={rank === '1' ? 'مقارنة بالمتصدر' : `مقارنة بصاحب المركز ${rank}`}
+      sub={
+        <>
+          <bdi>{rest.join(':')}</bdi> · أنت {Math.round(p.res.mine.score)} وهو {Math.round(v.score)}
+        </>
+      }
+    >
+      <div class="p-4">
       <div class="flex items-center justify-around gap-2 text-center">
         <div class="flex flex-col items-center gap-1.5">
           <ScoreRing score={p.res.mine.score} size={72} />
-          <span class="text-sm font-semibold">انت</span>
+          <span class="text-sm font-semibold">أنت</span>
         </div>
-        <span class="text-sm font-bold text-faint">قدام</span>
+        <span class="text-sm font-bold text-faint">مقابل</span>
         <div class="flex min-w-0 flex-col items-center gap-1.5">
           <ScoreRing score={v.score} size={72} />
           <span class="max-w-[9rem] truncate text-sm font-semibold">
@@ -254,10 +283,14 @@ function Rival(p: { res: RatingResult }) {
       <p class="mt-3 text-sm">
         {stronger.length
           ? <>هو أقوى في: {stronger.map((l) => `${POS_LINE[l.pos]} (+${x1(l.pts - p.res.mine.lines.find((x) => x.pos === l.pos)!.pts)})`).join('، ')}</>
-          : 'مفيش خط هو أقوى فيه بنقطة أو أكتر.'}
+          : 'مفيش خط عنده أقوى من خطك بنقطة أو أكتر.'}
       </p>
-      <p class="mt-1 text-xs text-mute">متوقع أحسن 11 بتاعه {x1(v.teamRaw)} قدام {x1(p.res.mine.teamRaw)} ليك. فلوس بيعه تقريبية (من التشكيلة العامة).</p>
-    </Card>
+      <p class="mt-1 text-xs text-mute">النقط المتوقعة لأحسن 11 عنده: {x1(v.teamRaw)}، وعندك: {x1(p.res.mine.teamRaw)}. فلوس بيعه تقريبية (من تشكيلته العامة).</p>
+      <Btn kind="soft" class="mt-3 w-full" onClick={() => navigate(`/rating?id=${entry}`)}>
+        افتح تقييمه كامل
+      </Btn>
+      </div>
+    </Fold>
   );
 }
 
@@ -274,7 +307,8 @@ export function Rating() {
   const title = mineIsOther ? (r ? `تقييم ${r.mine.name}` : 'تقييم الفريق') : 'تقييمي';
 
   const ask = (
-    <Card title="قيّم فريق تاني">
+    <Fold id="rating-ask" title="قيّم فريق تاني" sub="برقم الفريق (Team ID)" open={mineIsOther || !r}>
+      <div class="p-4">
       <form
         class="flex gap-2"
         onSubmit={(e) => {
@@ -285,7 +319,7 @@ export function Rating() {
       >
         <input
           inputMode="numeric"
-          placeholder="Team ID (منافس أو صاحب)"
+          placeholder="رقم الفريق (Team ID)"
           value={input}
           onInput={(e) => setInput((e.target as HTMLInputElement).value.replace(/\D/g, ''))}
           class="min-h-12 min-w-0 flex-1 rounded-xl border border-line bg-card2 px-3 text-base outline-none focus:border-brand"
@@ -298,25 +332,26 @@ export function Rating() {
           ارجع لفريقي
         </Btn>
       )}
-    </Card>
+      </div>
+    </Fold>
   );
 
   if (st.error === 'pending')
     return (
       <Page>
         <PageHeader title={title} back={mineIsOther ? '/rating' : undefined} />
-        <Note>الموديل بيتجهز لأول مرة. جرّب كمان كام دقيقة.</Note>
+        <Note>الموديل بيتجهز لأول مرة. جرّب تاني بعد دقايق.</Note>
       </Page>
     );
   if (!r)
     return st.error ? (
       <Page>
         <PageHeader title={title} back={mineIsOther ? '/rating' : undefined} />
-        <ErrorBox onRetry={() => setForce((x) => x + 1)}>مش قادر أحسب التقييم: {st.error}</ErrorBox>
+        <ErrorBox onRetry={() => setForce((x) => x + 1)}>حصلت مشكلة في حساب التقييم: {st.error}</ErrorBox>
         {ask}
       </Page>
     ) : (
-      <PageSkeleton title={title} back note="بحسب التقييم على موبايلك… ثواني" />
+      <PageSkeleton title={title} back note="جاري حساب التقييم على موبايلك…" />
     );
 
   return (
@@ -325,17 +360,17 @@ export function Rating() {
       {!mineIsOther && <RecordedBanner recorded={st.recorded} onChange={() => setForce((x) => x + 1)} />}
       <Score r={r.mine} exact={r.exact} approx={r.mine.approxSell} />
       {!mineIsOther && st.team && <TryPitch res={r} team={st.team.team} teams={teams} />}
-      <Lines r={r.mine} />
       <Weak r={r.mine} pm={pm} teams={teams} />
       {!mineIsOther && <Upgrades res={r} pm={pm} teams={teams} />}
-      {!mineIsOther && <Rival res={r} />}
+      <Lines r={r.mine} />
       <Details r={r.mine} pm={pm} teams={teams} gws={r.gws} />
+      {!mineIsOther && <Rival res={r} />}
       {ask}
-      <Card title="الرقم ده بيعني إيه؟">
-        <p class="text-sm leading-relaxed text-mute">{RATING_PROOF}</p>
-      </Card>
+      <Fold id="rating-proof" title="الرقم ده بيعني إيه؟">
+        <p class="p-4 text-sm leading-relaxed text-mute">{RATING_PROOF}</p>
+      </Fold>
       <p class="text-center text-xs text-faint">
-        اتحسب على موبايلك في {(r.ms / 1000).toFixed(1)} ثانية {r.exact ? '· بالحل الدقيق (MILP)' : ''}
+        اتحسب على موبايلك في {(r.ms / 1000).toFixed(1)} ثانية{r.exact ? ' · بالحل الدقيق' : ''}
       </p>
       <Updated at={st.at} offline={st.offline} />
     </Page>

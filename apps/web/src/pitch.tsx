@@ -1,6 +1,6 @@
 /**
- * رسمة الملعب المشتركة: الملعب الأخضر، وتيشيرت بلون كل نادي، والاسم وسطر تحته، والعلامات (الكابتن، والنايب، ونقطة ضعف، ودخل في التجربة).
- * بتتستخدم في "تقييمي" (التجربة، D58) وفي الخطة (التشكيلة وفريق الفري هيت، للعرض بس، D59).
+ * رسمة الملعب الوحيدة في الأبلكيشن: الملعب الأخضر، وتيشيرت بلون كل نادي، والاسم وسطر تحته، والعلامات (الكابتن، والنايب، والتريبل كابتن، ونقطة ضعف، ودخل في التجربة، ومصاب أو مشكوك فيه).
+ * بتتستخدم في "تقييمي" (التجربة، D58)، والخطة (D59)، والرئيسية، ولايف (D61: ملعب واحد في كل حتة).
  * التيشيرتات مرسومة عندنا لأن صور FPL ممنوعة بقاعدة الأمان (img-src 'self').
  */
 import type { ComponentChildren } from 'preact';
@@ -34,24 +34,38 @@ export function Shirt(p: { club: string; ring?: Ring }) {
 
 /**
  * لاعب على الملعب. sub: السطر اللي تحت الاسم (النادي والنقط مثلًا)، وsub2: سطر تالت اختياري (السعر).
- * onTap: لو موجود اللاعب زرار (التجربة)، ولو مش موجود عرض بس (الخطة).
- * العلامات: weak (! أصفر) نقطة ضعف، moved (↑ أخضر) داخل، gone (↓ أحمر) الخطة بتبيعه.
+ * onTap: لو موجود اللاعب زرار (التجربة بتبدّل، والرئيسية بتفتح صفحة اللاعب)، ولو مش موجود عرض بس (الخطة).
+ * العلامات: weak (! أصفر) نقطة ضعف، moved (↑ أخضر) داخل، gone (↓ أحمر) خارج،
+ * flag: bad (! أحمر) مصاب أو مش هيلعب، warn (? أصفر) مشكوك فيه. triple: الكابتن تريبل (TC). dim: باهت (مالعبش أو مش هيلعب).
  */
 export function Spot(p: {
-  name: string; club: string; sub: string; sub2?: string; captain?: boolean; vice?: boolean; weak?: boolean; moved?: boolean; gone?: boolean; sel?: boolean;
-  label?: string; onTap?: () => void;
+  name: string; club: string; sub: string; sub2?: string; captain?: boolean; vice?: boolean; triple?: boolean; weak?: boolean; moved?: boolean; gone?: boolean; sel?: boolean;
+  flag?: 'warn' | 'bad'; dim?: boolean; label?: string; onTap?: () => void; tapLabel?: string;
 }) {
+  const mark = p.sel
+    ? null
+    : p.weak
+      ? ['bg-warn text-black', '!']
+      : p.moved
+        ? ['bg-brand text-black', '↑']
+        : p.gone
+          ? ['bg-bad text-white', '↓']
+          : p.flag === 'bad'
+            ? ['bg-bad text-white', '!']
+            : p.flag === 'warn'
+              ? ['bg-warn text-black', '?']
+              : null;
   const body = (
     <>
       <Shirt club={p.club} ring={p.sel ? 'sel' : p.weak ? 'warn' : p.moved ? 'brand' : null} />
       {(p.captain || p.vice) && (
-        <span class={`absolute top-0 start-[calc(50%+10px)] grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${p.captain ? 'bg-black text-white' : 'bg-white text-black ring-1 ring-black/40'}`}>
-          {p.captain ? 'C' : 'V'}
+        <span
+          class={`absolute top-0 start-[calc(50%+10px)] grid h-5 min-w-5 place-items-center rounded-full px-0.5 font-bold ${p.triple && p.captain ? 'text-[10px]' : 'text-[11px]'} ${p.captain ? 'bg-black text-white' : 'bg-white text-black ring-1 ring-black/40'}`}
+        >
+          {p.captain ? (p.triple ? 'TC' : 'C') : 'V'}
         </span>
       )}
-      {p.weak && !p.sel && <span class="absolute top-0 end-[calc(50%+10px)] grid h-5 w-5 place-items-center rounded-full bg-warn text-[12px] font-bold text-black">!</span>}
-      {p.moved && !p.sel && <span class="absolute top-0 end-[calc(50%+10px)] grid h-5 w-5 place-items-center rounded-full bg-brand text-[12px] font-bold text-black">↑</span>}
-      {p.gone && !p.sel && <span class="absolute top-0 end-[calc(50%+10px)] grid h-5 w-5 place-items-center rounded-full bg-bad text-[12px] font-bold text-white">↓</span>}
+      {mark && <span class={`absolute top-0 end-[calc(50%+10px)] grid h-5 w-5 place-items-center rounded-full text-[12px] font-bold ${mark[0]}`}>{mark[1]}</span>}
       <span
         dir="ltr"
         class={`mt-0.5 block w-full truncate rounded-t bg-black/75 px-0.5 text-center leading-[18px] text-white ${p.name.length > 11 ? 'text-[10px] tracking-tight' : p.name.length > 9 ? 'text-[11px] tracking-tight' : 'text-[12px]'}`}
@@ -63,16 +77,16 @@ export function Spot(p: {
       </span>
       {p.sub2 && (
         <span class="block w-full rounded-b bg-white/75 text-center text-[11px] leading-4 text-black">
-          <bdi dir="ltr">{p.sub2}</bdi>
+          <bdi dir={/[\u0600-\u06FF]/.test(p.sub2) ? 'rtl' : 'ltr'}>{p.sub2}</bdi>
         </span>
       )}
     </>
   );
-  const cls = 'relative flex w-[19%] max-w-[76px] min-w-0 flex-col items-center';
+  const cls = `relative flex w-[19%] max-w-[76px] min-w-0 flex-col items-center ${p.dim ? 'opacity-55' : ''}`;
   const top = p.label ? <span class="mb-0.5 text-[11px] leading-4 text-mute">{p.label}</span> : null;
   if (p.onTap)
     return (
-      <button class={cls} aria-label={`بدّل ${p.name}`} onClick={p.onTap}>
+      <button type="button" class={`${cls} press`} aria-label={p.tapLabel ?? `بدّل ${p.name}`} onClick={p.onTap}>
         {top}
         {body}
       </button>

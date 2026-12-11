@@ -1,5 +1,5 @@
 /**
- * التبديلات اللي عملتها في الأبلكيشن الرسمي (FPL مبيبينهاش لحد الديدلاين): زرار تسجيل، وشريط بيقولك إن الحساب ماشي عليها مع زرار تراجع.
+ * التبديلات اللي عملتها في تطبيق FPL (اللي مبيبينهاش لحد الديدلاين): زرار تسجيل، وشريط بيقولك إن الحساب ماشي عليها مع زرار تراجع.
  */
 import { useState } from 'preact/hooks';
 import type { Move, TeamSummary } from '@fpl/core';
@@ -41,19 +41,19 @@ export function RecordedBanner(p: { recorded: RecordedView | null; onChange: () 
   );
 }
 
-/** "عملت دي في الرسمي": يسجّل التبديلات ويعيد الحساب */
+/** "عملتها في FPL": يسجّل التبديلات ويعيد الحساب */
 export function RecordButton(p: { team: TeamSummary | undefined; moves: Move[]; onDone: () => void; label?: string }) {
   const [ask, setAsk] = useState(false);
   if (!p.team || !p.moves.length) return null;
   if (!ask)
     return (
       <Btn kind="ghost" icon="check" class="mt-3 w-full" onClick={() => setAsk(true)}>
-        {p.label ?? 'عملتها في الأبلكيشن الرسمي'}
+        {p.label ?? 'عملتها في تطبيق FPL'}
       </Btn>
     );
   return (
     <div class="fade-in mt-3 rounded-xl border border-line bg-card2 p-3 text-sm">
-      <p>متأكد إنك أكدتها في الأبلكيشن الرسمي؟ هنحسب كل حاجة على فريقك بعدها لحد الديدلاين.</p>
+      <p>متأكد إنك أكدتها في تطبيق FPL؟ هنحسب كل حاجة على فريقك بعدها لحد الديدلاين.</p>
       <div class="mt-2 grid grid-cols-2 gap-2">
         <Btn
           onClick={() => {

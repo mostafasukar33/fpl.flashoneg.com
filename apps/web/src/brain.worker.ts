@@ -304,7 +304,7 @@ async function runAccuracy(token: string): Promise<AccuracyResult> {
   const gws = Object.keys(d.gws).map(Number).sort((a, b) => a - b);
   const to = gws[gws.length - 1] ?? 0;
   const bt = to >= 6 ? backtest(d, 6, to) : null;
-  // مقارنة بتوقعات FPL الرسمية: الجولات اللي عندنا ليها الاتنين والنتيجة الحقيقية (على اللعيبة اللي لعبت)
+  // مقارنة بتوقعات FPL الرسمية: الجولات اللي عندنا ليها الاتنين والنتيجة الحقيقية (على اللاعبين اللي لعبت)
   const vsFpl = Object.keys(d.ep)
     .map(Number)
     .filter((g) => d.ours[g] && d.gws[g])

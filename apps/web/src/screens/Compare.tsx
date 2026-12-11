@@ -1,7 +1,7 @@
 import type { PlayerRow, PlayerStats } from '@fpl/core';
 import { useState } from 'preact/hooks';
 import { useAnalysis } from '../brain';
-import { POS_EN, price, r1, row, setCompare, sum } from '../analysisUi';
+import { POS_SHORT, price, r1, row, setCompare, sum } from '../analysisUi';
 import { navigate, useRoute } from '../router';
 import { Btn, Card, Empty, ErrorBox, Icon, Page, PageHeader, Skeleton, TeamTag } from '../ui';
 
@@ -58,14 +58,14 @@ export function Compare() {
 
   return (
     <Page>
-      <PageHeader title="مقارنة لعيبة" sub="الأحسن في كل سطر بالأخضر" back="/players" />
+      <PageHeader title="مقارنة لاعبين" sub="الأحسن في كل سطر بالأخضر" back="/players" />
       {a.loading && <Skeleton h="h-96" />}
       {a.error && a.error !== 'pending' && <ErrorBox>{a.error}</ErrorBox>}
       {!a.loading && rows.length < 2 && (
         <Card>
-          <Empty icon="swap" title="اختار لاعبين أو تلاتة" sub="من صفحة كل اللعيبة، دوس على زرار المقارنة جنب أي لاعب." />
+          <Empty icon="swap" title="اختار لاعبين أو تلاتة" sub="من صفحة كل اللاعبين، اضغط على زرار المقارنة جنب أي لاعب." />
           <Btn kind="soft" icon="users" class="w-full" onClick={() => navigate('/players')}>
-            كل اللعيبة
+            كل اللاعبين
           </Btn>
         </Card>
       )}
@@ -92,7 +92,7 @@ export function Compare() {
                     </div>
                     <span class="mt-1 flex items-center justify-center gap-1 text-xs font-normal text-mute">
                       <TeamTag>{a.team(row.team(r))}</TeamTag>
-                      <span class="ltr">{POS_EN[row.type(r)]}</span>
+                      <span>{POS_SHORT[row.type(r)]}</span>
                     </span>
                   </th>
                 ))}

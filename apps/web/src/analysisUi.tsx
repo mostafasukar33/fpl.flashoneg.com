@@ -4,7 +4,8 @@
 import type { PlayerRow } from '@fpl/core';
 
 export const POS_AR: Record<number, string> = { 1: 'حارس', 2: 'دفاع', 3: 'وسط', 4: 'هجوم' };
-export const POS_EN: Record<number, string> = { 1: 'GK', 2: 'DEF', 3: 'MID', 4: 'FWD' };
+/** المراكز بالعربي في القوايم والفلاتر (D61) */
+export const POS_SHORT: Record<number, string> = { 1: 'حارس', 2: 'دفاع', 3: 'وسط', 4: 'هجوم' };
 
 /** PlayerRow: [id, web_name, team, type, now_cost, status, chance, news, selected%, ep_next, form, total_points] */
 export const row = {

@@ -22,7 +22,7 @@ export interface ModelInputsView {
   market?: Record<number, [number, number]>;
   playersAt: number;
   modelAt: number;
-  /** المرحلة 4: إحصائيات كل اللعيبة، وأسامي الفرق، وآخر تغيير في الماتشات */
+  /** المرحلة 4: إحصائيات كل اللاعبين، وأسامي الفرق، وآخر تغيير في الماتشات */
   stats?: StatRow[];
   teamNames?: Record<string, string>;
   fixtureChanges?: { at: number; changes: FixtureChange[] } | null;
@@ -43,7 +43,7 @@ export interface SandboxResult {
   ready: boolean;
   score: SquadScore | null;
   lineup: Lineup | null;
-  /** لعيبة التشكيلة */
+  /** لاعبين التشكيلة */
   players: PlanPlayer[];
 }
 
@@ -83,7 +83,7 @@ export interface RatingUpgrade {
 
 export interface RatingResult {
   gws: number[];
-  /** اللعيبة اللي ليهم ذكر في النتيجة بس */
+  /** اللاعبين اللي ليهم ذكر في النتيجة بس */
   players: PlanPlayer[];
   mine: TeamRating & { key: string; name: string; approxSell?: boolean };
   upgrades: RatingUpgrade[];

@@ -5,7 +5,7 @@ import { useLive } from '../live';
 import { navigate, useRoute } from '../router';
 import type { TeamView } from '../types';
 import { Fragment } from 'preact';
-import { Badge, Card, Empty, ErrorBox, Help, Icon, Name, Note, Page, PageHeader, Pill, ScrollRow, Skeleton, Stat, Stats, SubHead, ago, cairo } from '../ui';
+import { Badge, Card, Empty, ErrorBox, Fold, Help, Icon, Name, Note, Page, PageHeader, Pill, ScrollRow, Skeleton, Stat, Stats, SubHead, ago, cairo } from '../ui';
 
 interface LeagueResp {
   gw: number;
@@ -24,11 +24,13 @@ export function League() {
   const [data, setData] = useState<LeagueResp | null>(null);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<number | null>(null);
+  // الجدول (D61): أول 10، وانت واللي حواليك، والباقي ورا "اعرض كل الفرق"
+  const [all, setAll] = useState(false);
 
   useEffect(() => {
     cachedGet<TeamView>('/api/team')
       .then((r) => setTv(r.data))
-      .catch(() => setErr('مش قادر أجيب فريقك'));
+      .catch(() => setErr('حصلت مشكلة في تحميل فريقك'));
   }, []);
   const team = tv?.team;
   const leagues = (team?.leagues ?? []).filter((l) => (tv?.followed?.length ? tv.followed.includes(l.id) : (l.size ?? 0) <= 100));
@@ -39,7 +41,7 @@ export function League() {
     setData(null);
     api<LeagueResp>('GET', `/api/league?id=${id}`)
       .then(setData)
-      .catch(() => setErr('مش قادر أجيب الدوري'));
+      .catch(() => setErr('حصلت مشكلة في تحميل الدوري'));
   }, [id]);
 
   const lv = useLive(data?.ready ? data.gw : null);
@@ -50,6 +52,9 @@ export function League() {
   const name = lv.meta?.name ?? ((x: number) => `#${x}`);
 
   const mine = table.find((x) => x.entry === team?.teamId) ?? null;
+  const myIdx = table.findIndex((x) => x.entry === team?.teamId);
+  const short = !all && table.length > 15;
+  const shownRows = table.map((r, i) => ({ r, i })).filter(({ i }) => !short || i < 10 || (myIdx >= 0 && Math.abs(i - myIdx) <= 2));
   return (
     <Page>
       <PageHeader
@@ -70,7 +75,7 @@ export function League() {
       {err && <ErrorBox>{err}</ErrorBox>}
       {!team && !err && <Skeleton h="h-72" />}
       {team && !leagues.length && <Empty icon="trophy" title="مفيش دوريات متابَعة" sub="اختارها من الإعدادات ← الدوريات" />}
-      {data && !data.ready && <Note>تشكيلات المنافسين بتتحمل بعد الديدلاين بحوالي 45 دقيقة، على دفعات. ارجع بعد شوية.</Note>}
+      {data && !data.ready && <Note>تشكيلات المنافسين بتظهر بعد الديدلاين بحوالي 45 دقيقة. جرّب تاني بعدها.</Note>}
       {data?.ready && !table.length && <Skeleton h="h-72" />}
 
       {mine && (
@@ -87,17 +92,17 @@ export function League() {
               mine.startRank !== mine.rank ? (
                 <span class="inline-flex items-center gap-0.5">
                   <Icon name={mine.startRank > mine.rank ? 'up' : 'dn'} class="h-3 w-3" stroke={2.6} />
-                  {Math.abs(mine.startRank - mine.rank)} من الديدلاين
+                  {Math.abs(mine.startRank - mine.rank)} من وقت الديدلاين
                 </span>
               ) : (
-                'زي الديدلاين'
+                'نفس مركز الديدلاين'
               )
             }
             tone={mine.startRank > mine.rank ? 'up' : mine.startRank < mine.rank ? 'down' : undefined}
           />
           <Stat label="نقط الجولة" value={mine.gwPoints} />
           <Stat
-            label={table[0] && table[0].entry !== mine.entry ? 'ورا الأول' : 'انت الأول'}
+            label={table[0] && table[0].entry !== mine.entry ? 'الفرق عن المتصدر' : 'أنت المتصدر'}
             value={table[0] && table[0].entry !== mine.entry ? table[0].total - mine.total : <Icon name="trophy" class="h-6 w-6 text-warn" />}
             sub={table[0] && table[0].entry !== mine.entry ? 'نقطة' : undefined}
           />
@@ -105,7 +110,7 @@ export function League() {
       )}
 
       {table.length > 0 && (
-        <Card title={<bdi>{data!.league.name}</bdi>} sub={`${table.length} فريق · دوس على أي فريق تقارنه بيك`} flush>
+        <Card title={<bdi>{data!.league.name}</bdi>} sub={`${table.length} فريق · اضغط على أي فريق عشان تقارنه بفريقك`} flush>
           <div class="flex items-center gap-2 border-t border-line bg-card2/60 px-4 py-2 text-xs font-semibold text-mute">
             <span class="w-9">#</span>
             <span class="flex-1">الفريق</span>
@@ -113,12 +118,18 @@ export function League() {
             <span class="w-12 text-center">المجموع</span>
           </div>
           <ul class="divide-y divide-line border-t border-line">
-            {table.map((r) => {
+            {shownRows.map(({ r, i }, k) => {
+              const gap = k > 0 ? i - shownRows[k - 1]!.i - 1 : 0;
               const isMe = r.entry === team?.teamId;
               const d = r.startRank - r.rank;
               const isOpen = open === r.entry;
               return (
                 <Fragment key={r.entry}>
+                  {gap > 0 && (
+                    <li class="bg-card2/40 px-4 py-1 text-center text-xs text-faint" aria-hidden>
+                      ⋯ {gap} {gap === 1 ? 'فريق' : 'فرق'} ⋯
+                    </li>
+                  )}
                   <li>
                     <button
                       type="button"
@@ -149,7 +160,7 @@ export function League() {
                         <span class="flex items-center gap-1 truncate text-xs text-mute">
                           <span class="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-raise text-[9px] font-bold text-ink">C</span>
                           <Name>{r.captain ? name(r.captain) : '-'}</Name>
-                          {r.toPlay ? ` · فاضل ${r.toPlay}` : ''}
+                          {r.toPlay ? ` · باقي ${r.toPlay} ${r.toPlay === 1 ? 'لاعب' : 'لاعبين'}` : ''}
                           {r.hits ? ` · -${r.hits}` : ''}
                         </span>
                       </span>
@@ -166,7 +177,13 @@ export function League() {
               );
             })}
           </ul>
-          <p class="border-t border-line px-4 py-2.5 text-xs text-faint">الترتيب بقاعدة FPL: المجموع، وبعده الأقل تبديلات.</p>
+          {table.length > 15 && (
+            <button type="button" class="row-press flex min-h-11 w-full items-center justify-center gap-1 border-t border-line text-sm font-semibold text-brand" onClick={() => setAll(!all)} aria-expanded={all}>
+              {all ? 'اعرض أقل' : `اعرض كل الفرق (${table.length})`}
+              <Icon name="down" class={`h-4 w-4 transition-transform ${all ? 'rotate-180' : ''}`} />
+            </button>
+          )}
+          <p class="border-t border-line px-4 py-2.5 text-xs text-faint">الترتيب بقاعدة FPL: المجموع، وبعده الأقل في خصم التبديلات.</p>
         </Card>
       )}
 
@@ -200,16 +217,16 @@ export function League() {
             )}
           </Card>
 
-          <Card title="الـ EO قدام فريقك">
+          <Card title="لاعبين بيأثروا على ترتيبك" sub="على حسب امتلاكهم عند منافسيك (EO)">
             {ins.threats.length > 0 && (
               <div class="mb-4">
                 <SubHead class="mb-0.5">
                   <span class="inline-flex items-center gap-1.5 text-sm text-ink">
                     <Icon name="alert" class="h-4 w-4 text-bad" />
-                    عندهم ومش عندك
+                    عند منافسيك ومش عندك
                   </span>
                 </SubHead>
-                <p class="mb-2 text-xs text-mute">لو جابوا نقط، انت بتخسر مكان.</p>
+                <p class="mb-2 text-xs text-mute">لو جابوا نقط، ترتيبك بينزل.</p>
                 <ul class="flex flex-wrap gap-1.5">
                   {ins.threats.map((t) => (
                     <li key={t.id}>
@@ -227,10 +244,10 @@ export function League() {
                 <SubHead class="mb-0.5">
                   <span class="inline-flex items-center gap-1.5 text-sm text-ink">
                     <Icon name="zap" class="h-4 w-4 text-brand" />
-                    عندك وقليل عندهم
+                    عندك وقليل عند منافسيك
                   </span>
                 </SubHead>
-                <p class="mb-2 text-xs text-mute">لو جابوا نقط، انت بتطلع.</p>
+                <p class="mb-2 text-xs text-mute">لو جابوا نقط، ترتيبك بيطلع.</p>
                 <ul class="flex flex-wrap gap-1.5">
                   {ins.differentials.map((t) => (
                     <li key={t.id}>
@@ -245,8 +262,8 @@ export function League() {
             )}
           </Card>
 
-          <Card title="الشيبس اللي لسه مع منافسينك" flush>
-            <ul class="divide-y divide-line border-t border-line text-sm">
+          <Fold id="league-chips" title="الشيبس المتبقية مع منافسيك" sub={`${ins.chipsLeft.filter((c) => c.chips.length).length} فريق لسه معاهم شيبس`}>
+            <ul class="divide-y divide-line text-sm">
               {ins.chipsLeft
                 .filter((c) => c.chips.length)
                 .map((c) => (
@@ -267,10 +284,10 @@ export function League() {
             <div class="px-4 pb-3">
               <Help label="الحروف دي معناها إيه؟">
                 <p>WC وايلد كارد · FH فري هيت · BB بنش بوست · TC تريبل كابتن.</p>
-                <p>شيبس النص الأول بتضيع بعد الجولة 19.</p>
+                <p>شيبس النصف الأول بتنتهي بعد الجولة 19.</p>
               </Help>
             </div>
-          </Card>
+          </Fold>
         </>
       )}
     </Page>
@@ -298,7 +315,7 @@ function Compare(p: { rival: { id: number; mult: number; points: number }[]; min
         </span>
         <span class="inline-flex items-center gap-1">
           <span class="h-2.5 w-2.5 rounded-sm bg-card ring-1 ring-line2" />
-          عندكم انتو الاتنين
+          عند الفريقين
         </span>
       </p>
     </div>
