@@ -149,15 +149,19 @@ export interface PlanReview {
   chip: { planned: string | null; actual: string | null; ok: boolean };
   /** كل حاجة زي الخطة */
   followed: boolean;
+  /** الخطة المحفوظة اتحسبت بعد ما سجّلت تبديلاتك، فالتبديلات مش بتتقارن (D66) */
+  afterTransfers?: boolean;
 }
 
 /** نفّذت إيه من الخطة؟ بيتحسب من تشكيلة الجولة بعد الديدلاين */
-export function reviewPlan(plan: PlanSummary, team: TeamSummary, prevSquad: number[] | null): PlanReview | null {
+export function reviewPlan(plan: PlanSummary, team: TeamSummary, prevSquad: number[] | null, afterTransfers = false): PlanReview | null {
   if (team.event !== plan.gw) return null;
   const squad = new Set(team.squad.map((p) => p.id));
-  const moves = plan.moves.map((m) => ({ ...m, done: squad.has(m.in) && !squad.has(m.out) }));
+  // لو الخطة اتحسبت بعد تبديلاتك: مفيش تبديلات نقارن بيها (D66)
+  const moves = afterTransfers ? [] : plan.moves.map((m) => ({ ...m, done: squad.has(m.in) && !squad.has(m.out) }));
   const planned = new Set(plan.moves.map((m) => m.in));
-  const extra = prevSquad ? team.squad.filter((p) => !prevSquad.includes(p.id) && !planned.has(p.id)).map((p) => ({ in: p.id, name: p.name })) : [];
+  const extra =
+    prevSquad && !afterTransfers ? team.squad.filter((p) => !prevSquad.includes(p.id) && !planned.has(p.id)).map((p) => ({ in: p.id, name: p.name })) : [];
   const cap = team.squad.find((p) => p.isCaptain) ?? null;
   const plannedChip = plan.chips.find((c) => c.gw === plan.gw && c.gain >= 6)?.chip ?? null;
   const actualChip = team.activeChip ?? null;
@@ -169,7 +173,8 @@ export function reviewPlan(plan: PlanSummary, team: TeamSummary, prevSquad: numb
     chip: { planned: plannedChip, actual: actualChip, ok: plannedChip === actualChip },
     followed: false,
   };
-  review.followed = moves.every((m) => m.done) && review.captain.ok && review.chip.ok && !extra.length;
+  review.followed = !afterTransfers && moves.every((m) => m.done) && review.captain.ok && review.chip.ok && !extra.length;
+  if (afterTransfers) review.afterTransfers = true;
   return review;
 }
 

@@ -154,6 +154,8 @@ export function Planner() {
       vice: { id: lu.vice, name: pm.get(lu.vice)?.name, xp: Math.round((pm.get(lu.vice)?.xp[0] ?? 0) * 10) / 10 },
       nextPoints: Math.round(lu.points * 10) / 10,
       chips: [],
+      // التبديلات اللي سجلتها قبل كده (D66)
+      done: (st.recorded?.moves ?? []).map((m) => ({ out: m.out, in: m.in })),
     });
     setMsg(ok ? 'تمام: تذكير الديدلاين هيمشي على الخطة دي' : 'حصلت مشكلة في الإرسال، جرّب تاني');
   }

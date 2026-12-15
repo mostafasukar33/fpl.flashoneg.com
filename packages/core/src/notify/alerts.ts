@@ -494,6 +494,11 @@ export function buildRivalsAlert(
 /** سطر مراجعة الخطة بعد الديدلاين */
 export function reviewLine(r: PlanReview): string {
   if (r.followed) return '✅ نفّذت الخطة زي ما هي';
+  if (r.afterTransfers) {
+    // الخطة اتحسبت بعد تبديلاتك (D66): الكابتن بس هو اللي بيتقارن
+    const cap = r.captain.ok ? 'الكابتن زي الخطة.' : `الكابتن ${r.captain.actualName ?? '-'} بدل ${r.captain.plannedName ?? '-'}.`;
+    return `📋 ${cap} التبديلات مش بتتقارن، لأن الخطة اتحسبت بعد ما سجّلت تبديلاتك`;
+  }
   const parts: string[] = [];
   const done = r.moves.filter((m) => m.done).length;
   if (r.moves.length) parts.push(`نفّذت ${done} من ${r.moves.length} تبديلات`);

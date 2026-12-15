@@ -70,6 +70,12 @@ export interface PlanSummary {
   /** من فين اتحسبت: السيرفر ولا الموبايل (لو الموبايل بعت خطته) */
   source: 'server' | 'device';
   at: string;
+  /**
+   * التبديلات اللي كنت سجلتها في الأبلكيشن لما الخطة دي اتحسبت (D66).
+   * لو فيها حاجة، الخطة اتحسبت على فريقك بعد التبديلات، فمش هي اللي اقترحناها قبلها.
+   * مش موجودة = خطة قديمة (قبل D66) أو من السيرفر.
+   */
+  done?: { out: number; in: number }[];
 }
 
 export function summarizePlan(plan: Plan, players: PlanPlayer[], chips: ChipAdvice[] = [], source: PlanSummary['source'] = 'server'): PlanSummary {

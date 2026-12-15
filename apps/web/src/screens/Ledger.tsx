@@ -72,6 +72,7 @@ const SKIP_AR: Record<string, string> = {
   wildcard: 'جولة وايلد كارد: الفريق كله اتغير، فالتبديلات مش بتتقارن',
   freehit: 'جولة فري هيت: الفريق كله اتغير، فالتبديلات مش بتتقارن',
   no_prev: 'تشكيلتك قبل الديدلاين مش محفوظة، فالتبديلات مش بتتقارن',
+  after_transfers: 'الخطة المحفوظة اتحسبت بعد ما سجّلت تبديلاتك. مش معروف كانت بتقترح إيه قبلها، فالتبديلات مش بتتقارن في الجولة دي، والكابتن بس هو اللي اتحسب.',
 };
 
 const chipName = (c: string | null | undefined) => (c ? CHIP_AR[c] ?? c : 'من غير شيب');
@@ -81,7 +82,9 @@ function GwCard(p: { e: LedgerEntry }) {
   const done = e.status === 'done';
   const c = e.captain;
   const t = e.transfers;
-  const sameMoves = !(t.followedCount < t.planned.length || t.mine.length > t.followedCount);
+  // الخطة اتحسبت بعد تبديلاتك (D66): التبديلات المقترحة مش معروفة، فبنعرض تبديلاتك بس
+  const unknownPlan = t.skipReason === 'after_transfers';
+  const sameMoves = !unknownPlan && !(t.followedCount < t.planned.length || t.mine.length > t.followedCount);
   return (
     <Card
       title={`الجولة ${e.gw}`}
@@ -142,7 +145,7 @@ function GwCard(p: { e: LedgerEntry }) {
           )}
         </div>
 
-        <Moves title="التبديلات المقترحة" moves={t.planned} hits={t.plannedHits * 4} done={done} />
+        {!unknownPlan && <Moves title="التبديلات المقترحة" moves={t.planned} hits={t.plannedHits * 4} done={done} />}
         {!sameMoves ? (
           <Moves title="تبديلاتك" moves={t.mine} hits={t.myHitsCost} done={done} />
         ) : (

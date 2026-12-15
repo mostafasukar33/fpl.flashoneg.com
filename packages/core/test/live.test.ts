@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import { buildLive, effectiveOwnership, provisionalBonus, teamLive, type LiveFixtureRaw, type PickIn } from '../src/live/live';
 import { chipsLeft, finishedMatchdays, leagueInsight, leagueLive, matchEvents, reviewPlan, type Rival } from '../src/live/league';
 import type { TeamSummary } from '../src/fpl/team';
-import { buildLiveAlert, buildMatchdayAlert, buildRivalsAlert } from '../src/notify/alerts';
+import { buildLiveAlert, buildMatchdayAlert, buildRivalsAlert, reviewLine } from '../src/notify/alerts';
 import type { PlanSummary } from '../src/plan/build';
 
 const d = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/live-gw14.json.gz', import.meta.url))).toString('utf8')) as {
@@ -204,6 +204,15 @@ describe('post-deadline review', () => {
   });
   it('ignores a plan for another gameweek', () => {
     expect(reviewPlan({ ...plan, gw: 16 }, team([1], 1), null)).toBeNull();
+  });
+  it('plan saved after your transfers: only the captain is compared (D66)', () => {
+    const r = reviewPlan({ ...plan, moves: [] }, team([2, 4, 10, 11, 99], 10), [1, 3, 10, 11, 50], true)!;
+    expect(r.afterTransfers).toBe(true);
+    expect(r.moves).toEqual([]);
+    expect(r.extra).toEqual([]);
+    expect(r.captain.ok).toBe(true);
+    expect(r.followed).toBe(false);
+    expect(reviewLine(r)).toBe('📋 الكابتن زي الخطة. التبديلات مش بتتقارن، لأن الخطة اتحسبت بعد ما سجّلت تبديلاتك');
   });
 });
 

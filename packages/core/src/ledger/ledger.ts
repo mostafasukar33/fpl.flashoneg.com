@@ -7,8 +7,41 @@
  * - التبديلات: (اللي جابوه المقترح شراهم − اللي جابوه المقترح بيعهم − الخصم)
  *   قدام نفس الحسبة لتبديلاتك انت. الحسبة دي تقريبية: بتفترض إن اللي اشتريته بيلعب مكان اللي بعته.
  * - في جولة الوايلد كارد أو الفري هيت: الفريق كله بيتغير، فالتبديلات مش بتتقارن.
+ * - لو الخطة المحفوظة اتحسبت بعد ما سجّلت تبديلاتك (D66): مش معروف كنا بنقترح إيه قبلها،
+ *   فالتبديلات مش بتتقارن، والكابتن بس هو اللي بيتحسب.
  */
 import type { PlanSummary } from '../plan/build';
+
+/** تبديلة من FPL (بتبان بعد الديدلاين): الجولة والوقت بس هما اللي بيلزموا هنا */
+export interface TransferTime {
+  event: number;
+  time: string;
+}
+
+/**
+ * الخطة دي اتحسبت بعد ما بدأت تبديلاتك للجولة؟ (D66)
+ * - خطة جديدة من الموبايل: فيها `done` (التبديلات اللي كانت متسجلة ساعتها).
+ * - خطة قديمة من الموبايل (قبل D66، زي الجولة 15): لو فيه تبديلة للجولة دي اتعملت قبل ما الخطة تتبعت.
+ * - خطة السيرفر: لأ دايمًا، لأن السيرفر مش بيشوف تبديلاتك قبل الديدلاين.
+ */
+export function planAfterTransfers(plan: PlanSummary, transfers?: TransferTime[] | null): boolean {
+  if (plan.done) return plan.done.length > 0;
+  if (plan.source !== 'device' || !transfers?.length) return false;
+  const at = Date.parse(plan.at);
+  if (!Number.isFinite(at)) return false;
+  return transfers.some((t) => t.event === plan.gw && Date.parse(t.time) < at);
+}
+
+/**
+ * الموبايل بعت خطة قبل الديدلاين: نعمل فيها إيه في السجل؟ (D66)
+ * - `write`: نكتبها، وتبقى هي خطة الجولة (والسيرفر ما يكتبش فوقها).
+ * - `weak`: نكتبها عشان مفيش غيرها، بس السيرفر يقدر يكتب فوقها بخطته (اللي محسوبة على فريقك قبل التبديلات).
+ * - `keep`: نسيب الخطة اللي قبلها، لأن دي اتحسبت بعد تبديلاتك.
+ */
+export function planLogAction(plan: Pick<PlanSummary, 'done'>, hasLogged: boolean): 'write' | 'weak' | 'keep' {
+  if (!plan.done?.length) return 'write';
+  return hasLogged ? 'keep' : 'weak';
+}
 
 /** تشكيلتك في الجولة (بتتحفظ من الـ picks قبل ما الجولة اللي بعدها تبدأ) */
 export interface SquadSnapshot {
@@ -66,9 +99,9 @@ export interface LedgerEntry {
     myHitsCost: number;
     /** التبديلات المقترحة اللي نفذتها */
     followedCount: number;
-    /** null = مش بتتقارن (وايلد كارد / فري هيت / مفيش تشكيلة قديمة) */
+    /** null = مش بتتقارن (وايلد كارد / فري هيت / مفيش تشكيلة قديمة / الخطة اتحسبت بعد تبديلاتك) */
     delta: number | null;
-    skipReason?: 'wildcard' | 'freehit' | 'no_prev';
+    skipReason?: 'wildcard' | 'freehit' | 'no_prev' | 'after_transfers';
   };
   chip: { planned: string | null; actual: string | null };
   /** كل حاجة زي الخطة */
@@ -88,6 +121,8 @@ export interface LedgerInput {
   result: GwResult | null;
   points: GwPoints | null;
   names?: Map<number, string>;
+  /** تبديلاتك من FPL بمواعيدها (عشان نعرف لو الخطة اتحسبت بعدها) */
+  transfers?: TransferTime[] | null;
 }
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -135,12 +170,14 @@ export function ledgerEntry(i: LedgerInput): LedgerEntry {
   let skipReason: LedgerEntry['transfers']['skipReason'];
   if (chipActual === 'wildcard') skipReason = 'wildcard';
   else if (chipActual === 'freehit') skipReason = 'freehit';
+  else if (planAfterTransfers(plan, i.transfers)) skipReason = 'after_transfers';
   else if (!prevSquad) skipReason = 'no_prev';
   const myHitsCost = result?.hitsCost ?? 0;
   const trDelta = done && !skipReason ? sum(planned) - 4 * plan.hits - (sum(mine) - myHitsCost) : null;
 
   const capFollowed = cap !== null && cap[0] === plan.captain.id;
-  const followed = !!squad && capFollowed && followedCount === plan.moves.length && mine.length === followedCount && plannedChip === chipActual;
+  // لو الخطة اتحسبت بعد تبديلاتك، مش معروف مشيت عليها ولا لأ
+  const followed = !!squad && skipReason !== 'after_transfers' && capFollowed && followedCount === plan.moves.length && mine.length === followedCount && plannedChip === chipActual;
 
   const delta = capDelta !== null ? capDelta + (trDelta ?? 0) : null;
   const actual = result ? result.points - result.hitsCost : null;

@@ -52,17 +52,20 @@ export function Plan() {
   const [capAll, setCapAll] = useState(false);
 
   // الخطة المختارة تتبعت للسيرفر عشان التذكير يمشي عليها
+  // ومعاها التبديلات اللي سجلتها: لو فيه، الخطة محسوبة بعدها، فما تمسحش الخطة اللي قبلها في السجل (D66)
+  // وبتستنى الحساب يخلص: الخطة اللي بتظهر الأول من ذاكرة الموبايل لسه ما اتربطتش بتبديلاتك المتسجلة
   useEffect(() => {
-    if (!opt) return;
-    const k = `${gw}:${opt.kind}:${opt.summary.captain.id}:${opt.moves.map((m) => m.in).join(',')}`;
+    if (!opt || st.loading || st.error) return;
+    const done = (st.recorded?.moves ?? []).map((m) => ({ out: m.out, in: m.in }));
+    const k = `${gw}:${opt.kind}:${opt.summary.captain.id}:${opt.moves.map((m) => m.in).join(',')}:${done.map((m) => m.in).join(',')}`;
     if (sessionStorage.getItem('fpl.sentPlan') === k) return;
-    sendPlan(opt.summary).then((ok) => {
+    sendPlan({ ...opt.summary, done }).then((ok) => {
       if (ok) {
         sessionStorage.setItem('fpl.sentPlan', k);
         setSent('اتسجلت عشان التذكير');
       }
     });
-  }, [opt?.kind, r]);
+  }, [opt?.kind, r, st.loading]);
 
   if (st.error === 'pending')
     return (

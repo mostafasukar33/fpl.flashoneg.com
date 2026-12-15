@@ -17,6 +17,8 @@ import {
   reviewPlan,
   ledgerEntry,
   summarizeLedger,
+  planAfterTransfers,
+  planLogAction,
   type GwPoints,
   type SquadSnapshot,
   teamLive,
@@ -1296,6 +1298,9 @@ export class Brain extends DurableObject<Env> {
     if (!p || !Number.isInteger(p.gw) || !p.captain || !okId(p.captain.id) || !Array.isArray(p.moves) || p.moves.length > 6)
       return { status: 400, body: { error: 'bad_plan' } };
     if (!p.moves.every((m: any) => okId(m?.out) && okId(m?.in))) return { status: 400, body: { error: 'bad_plan' } };
+    // التبديلات اللي كانت متسجلة على الموبايل لما الخطة اتحسبت (D66). الموبايل القديم مش بيبعتها
+    if (p.done !== undefined && (!Array.isArray(p.done) || p.done.length > 15 || !p.done.every((m: any) => okId(m?.out) && okId(m?.in))))
+      return { status: 400, body: { error: 'bad_plan' } };
     const clean: PlanSummary = {
       gw: p.gw,
       recommended: ['roll', 'safe', 'bold'].includes(p.recommended) ? p.recommended : 'safe',
@@ -1311,12 +1316,16 @@ export class Brain extends DurableObject<Env> {
         : [],
       source: 'device',
       at: new Date().toISOString(),
+      ...(Array.isArray(p.done) ? { done: p.done.map((m: any) => ({ out: m.out, in: m.in })) } : {}),
     };
     const now = Date.now();
     const dl = this.state().deadlines.find((d) => d.gw === clean.gw);
     if (dl && dl.at > now) {
-      this.setMeta(`planlog:${dev.s.teamId}:${clean.gw}`, clean);
-      this.setMeta(`planlog:${dev.s.teamId}:${clean.gw}:device`, 1);
+      // سجل القرارات (D66): الخطة اللي اتحسبت بعد ما سجّلت تبديلاتك ما تكتبش فوق اللي قبلها
+      const key = `planlog:${dev.s.teamId}:${clean.gw}`;
+      const action = planLogAction(clean, !!this.getMetaRaw(key));
+      if (action !== 'keep') this.setMeta(key, clean);
+      if (action === 'write') this.setMeta(`${key}:device`, 1);
     }
     const exists = this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM plans WHERE team_id = ?', dev.s.teamId).one().n;
     if (exists) this.sql.exec('UPDATE plans SET device_gw = ?, device_data = ?, device_at = ? WHERE team_id = ?', clean.gw, JSON.stringify(clean), now, dev.s.teamId);
@@ -1333,7 +1342,8 @@ export class Brain extends DurableObject<Env> {
     if (!passed) return null;
     const plan = this.getMeta<PlanSummary>(`planlog:${team.teamId}:${team.event}`);
     if (!plan) return null;
-    return reviewPlan(plan, team, this.getMeta<number[]>(`prevsquad:${team.teamId}:${team.event}`));
+    const after = planAfterTransfers(plan, this.teamRaw(team.teamId)?.transfers);
+    return reviewPlan(plan, team, this.getMeta<number[]>(`prevsquad:${team.teamId}:${team.event}`), after);
   }
 
   /** الدوريات المتابعة لكل الأجهزة (الصغيرة بس: ≤ 100 عضو) */
@@ -1426,6 +1436,7 @@ export class Brain extends DurableObject<Env> {
           result: h && points ? { points: h.points, hitsCost: h.event_transfers_cost } : null,
           points,
           names,
+          transfers: raw?.transfers,
         });
       });
     return { status: 200, body: { teamId, entries, summary: summarizeLedger(entries) } };
