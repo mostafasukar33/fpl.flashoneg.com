@@ -157,9 +157,9 @@ function RatingCard(p: { team: TeamSummary }) {
   );
 }
 
-/* ───────── سجل القرارات ───────── */
+/* ───────── حاسب المساعد ───────── */
 
-/** رقم "الأبلكيشن زوّدك أو نقّصك كام نقطة" من سجل القرارات (بيظهر بعد أول جولة تخلص) */
+/** رقم "الأبلكيشن زوّدك أو نقّصك كام نقطة" من حاسب المساعد (بيظهر بعد أول جولة تخلص) */
 function LedgerCard() {
   const [s, setS] = useState<LedgerSummary | null>(null);
   useEffect(() => {
@@ -169,16 +169,16 @@ function LedgerCard() {
   }, []);
   if (!s || !s.gws) return null;
   const d = s.delta;
-  const head = d > 0 ? `الخطة كانت هتزوّدك ${d} نقطة` : d < 0 ? `قراراتك جابت ${-d} نقطة أكتر من الخطة` : 'قراراتك والخطة جابوا نفس النقط';
+  const head = s.captainOnly ? 'فرق القرارات اللي قدرنا نقارنها · ' + (d > 0 ? '+' : '') + d : d > 0 ? `الخطة كانت هتزوّدك ${d} نقطة` : d < 0 ? `قراراتك جابت ${-d} نقطة أكتر من الخطة` : 'قراراتك والخطة جابوا نفس النقط';
   return (
-    <Card title="سجل القرارات" action={<CardLink onClick={() => navigate('/ledger')} />}>
+    <Card title="حاسب المساعد" action={<CardLink onClick={() => navigate('/ledger')} />}>
       <Row
         class="!px-0 !py-0"
         icon={<IconTile icon={d > 0 ? 'trendDown' : 'trendUp'} tone={d > 0 ? 'warn' : 'brand'} />}
         title={<span class="font-semibold">{head}</span>}
         sub={
           <>
-            في {s.gws} {s.gws === 1 ? 'جولة' : 'جولات'} · التبديلات اللي نفّذتها من الخطة جابتلك <Signed v={s.followedGain} digits={0} tone />
+            في {s.gws} {s.gws === 1 ? 'جولة' : 'جولات'} · {s.captainOnly ? 'منهم ' + s.captainOnly + ' الكابتن بس' : <>فرق اللعيبة اللي بدّلتهم حسب الخطة قبل الخصم <Signed v={s.followedGain} digits={0} tone /></>}
           </>
         }
       />

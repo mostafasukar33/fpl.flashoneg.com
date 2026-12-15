@@ -43,11 +43,12 @@ export interface SimResult {
 export function simulate(
   preds: FixturePrediction[], pos: Position, pts: ScoringPts, n = 2000, seed = 1, haul = 10,
   q: { lo: number; hi: number } = PARAMS.range ?? { lo: 0.1, hi: 0.9 },
+  sample?: (index: number, points: number, played: boolean, goals: number, assists: number) => void,
 ): SimResult {
   const r = rng(seed);
   const out = new Float64Array(n);
   for (let s = 0; s < n; s++) {
-    let total = 0;
+    let total = 0, goals = 0, assists = 0, played = false;
     for (const f of preds) {
       const u = r();
       const m = u < f.p60 ? 90 : u < f.pPlay ? 30 : 0;
@@ -55,6 +56,7 @@ export function simulate(
       const scale = f.mins > 0 ? m / f.mins : 0;
       const g = poisson(f.xg * scale, r);
       const a = poisson(f.xa * scale, r);
+      goals += g; assists += a; played = true;
       const conceded = poisson((f.lamAgainst * m) / 90, r);
       const cs = m >= 60 && conceded === 0 ? 1 : 0;
       let p = m >= 60 ? pts.long : pts.short;
@@ -71,6 +73,7 @@ export function simulate(
       total += p;
     }
     out[s] = total;
+    sample?.(s,total,played,goals,assists);
   }
   const sorted = Array.from(out).sort((x, y) => x - y);
   const mean = sorted.reduce((x, y) => x + y, 0) / n;

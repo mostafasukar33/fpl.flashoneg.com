@@ -1,3 +1,4 @@
+import { teamNews } from './teamNews';
 import { Brain, VERSION, type ApiResult } from './brain';
 import { ALLOWED_ORIGINS, type Env } from './env';
 import { proxyFpl } from './fplProxy';
@@ -66,6 +67,13 @@ export default {
 
     if (p === '/api/health') return json({ ok: true, version: VERSION, now: new Date().toISOString() }, 200, cors);
     if (p === '/api/push/key') return json({ publicKey: env.VAPID_PUBLIC_KEY ?? null }, 200, { ...cors, 'cache-control': 'public, max-age=3600' });
+    if (p === '/api/team-news' && req.method === 'GET') {
+      try {
+        return json(await teamNews(),200,{...cors,'cache-control':'public, max-age=900'});
+      } catch {
+        return json({error:'news_unavailable'},503,cors);
+      }
+    }
     if (p.startsWith('/api/fpl/')) {
       const r = await proxyFpl(req, p.slice('/api/fpl/'.length), ctx);
       const out = new Response(r.body, r);

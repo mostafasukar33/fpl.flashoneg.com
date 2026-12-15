@@ -94,6 +94,7 @@ export interface PlanOption {
 }
 
 export interface Plan {
+  byCount?: PlanOption[];
   gw: number;
   options: PlanOption[];
   recommended: PlanOption['kind'];
@@ -281,7 +282,7 @@ export function planObjective(i: PlanInput, moves: Move[]): number {
 }
 
 /** قرار الجولة الجاية: خزّن / آمن (من غير hits) / جريء (hits لو تستاهل) */
-export function planNext(i: PlanInput): Plan {
+export function planNext(i: PlanInput, compare = false): Plan {
   const risk = i.risk ?? 'balanced';
   const weights = (i.weights ?? HORIZON_WEIGHTS).slice(0, i.gws.length);
   const mw = RISK[risk].minutesWeight;
@@ -350,6 +351,18 @@ export function planNext(i: PlanInput): Plan {
       objective: objective(s),
     };
   };
+  // كل عدد له أفضل بديل قابل للتنفيذ من البحث، من غير بيع لاعب لسه اشتريناه.
+  const byCount: PlanOption[] = [];
+  if (compare) {
+    const owned = new Set(start.squad);
+    const winners = new Map<number, State>();
+    for (const s of all) {
+      if (s.moves.some(m => !owned.has(m.out) || owned.has(m.in))) continue;
+      const n = s.moves.length, old = winners.get(n);
+      if (!old || objective(s) > objective(old)) winners.set(n, s);
+    }
+    for (const [n,s] of winners) byCount.push(toOption(!n ? 'roll' : hits(n) ? 'bold' : 'safe',s));
+  }
   const roll = toOption('roll', start);
   const free = all.filter((s) => s.moves.length >= 1 && hits(s.moves.length) === 0).sort((a, b) => objective(b) - objective(a))[0];
   // الجريء: أحسن حالة، والـ hit لازم يجيب أكتر من 4 + هامش المخاطرة
@@ -366,7 +379,7 @@ export function planNext(i: PlanInput): Plan {
   const chosen = options.find((o) => o.kind === recommended)!;
   const squadAfter = chosen.moves.reduce((sq, m) => sq.map((x) => (x === m.out ? m.in : x)), start.squad);
   const lu = bestLineup(squadAfter, 0, (id, g) => ctx.p.get(id)?.xp[g] ?? 0, (id) => ctx.p.get(id)!.pos);
-  return { gw: i.gws[0]!, options, recommended, lineup: lu, squadAfter };
+  return { gw: i.gws[0]!, options, recommended, lineup: lu, squadAfter, ...(compare ? { byCount } : {}) };
 }
 
 function key(s: State): string {

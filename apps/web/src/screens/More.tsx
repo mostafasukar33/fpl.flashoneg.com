@@ -17,7 +17,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
     items: [
       { path: '/inbox', icon: 'bell', tone: 'bad', label: 'الإشعارات', hint: 'كل اللي وصلك، حتى لو الإشعار فاتك' },
       { path: '/season', icon: 'chart', tone: 'brand', label: 'موسمي', hint: 'ترتيبك ونقطك جولة بجولة، والكابتن، والشيبس' },
-      { path: '/ledger', icon: 'book', tone: 'info', label: 'سجل القرارات', hint: 'الأبلكيشن اقترح إيه وانت عملت إيه، وكل واحد جاب كام' },
+      { path: '/ledger', icon: 'book', tone: 'info', label: 'حاسب المساعد', hint: 'الأبلكيشن اقترح إيه وانت عملت إيه، وكل واحد جاب كام' },
     ],
   },
   {

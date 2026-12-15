@@ -8,6 +8,9 @@
  * حدود معلنة: مفيش أخبار إصابات في البيانات التاريخية (الموديل بيشوف الدقايق اللي فاتت بس)، والشيبس بقواعد الموسم
  * الحالي (نسختين: الجولات 1–19 و20–38) لكل المواسم.
  */
+import { cautiousChoice } from './review';
+import type { Plan, PlanOption } from './solver';
+import type { Projection } from '../model/predict';
 import type { PlayerSlim } from '../fpl/types';
 import { emptyFeatures, addGameweek } from '../model/features';
 import { fitTeamStrength } from '../model/teams';
@@ -23,6 +26,8 @@ import { planNextMilp, type LpSolver } from './milp';
 export type ChipPolicy = 'none' | 'planner' | 'naive';
 
 export interface SimOptions {
+  cautious?: boolean;
+  observe?: (input:PlanInput, plan:Plan, option:PlanOption, proj:Projection[])=>void;
   from?: number;
   to?: number;
   /** التبديلات: المساعد، ولا من غير تبديلات خالص */
@@ -304,8 +309,9 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
         // التبديلات المجانية بتتشال زي ما هي (قواعد 2024/25+)
       } else if (transfers === 'assistant') {
         const pin = chipSoon ? { ...squadInput(), recommendBold: false } : squadInput();
-        const plan = o.milp && o.solver ? planNextMilp(pin, o.solver, 40, 8) : planNext(pin);
-        const opt = plan.options.find((x) => x.kind === plan.recommended)!;
+        const plan = o.milp && o.solver ? planNextMilp(pin, o.solver, 40, 8) : planNext(pin, o.cautious);
+        const opt = o.cautious ? cautiousChoice(plan) : plan.options.find((x) => x.kind === plan.recommended)!;
+        o.observe?.(pin,plan,opt,proj);
         for (const m of opt.moves) {
           const h = holding.find((x) => x.id === m.out)!;
           bank += sellOf(h) - pm.get(m.in)!.price;

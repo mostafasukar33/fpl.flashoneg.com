@@ -116,6 +116,10 @@ export interface OptionView extends PlanOption {
 }
 
 export interface PlanResult {
+  comparison?: import("@fpl/core").PlanComparison;
+  congested?: number[];
+  updates?: {id:number; news:string; chance:number|null}[];
+  playersAt?: number;
   gws: number[];
   players: PlanPlayer[];
   options: OptionView[];
