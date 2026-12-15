@@ -23,6 +23,7 @@ describe('أخبار الفرق: الخبر بيخص مين (D68)', () => {
     ]);
     expect(newsTags({ title: 'Hill fit for Bournemouth' }, mine, buy, teams)).toEqual([{ kind: 'buy', label: 'Hill' }]);
     expect(newsTags({ title: 'Walking up the hill' }, mine, buy, teams)).toEqual([]);
+    expect(newsTags({ title: 'FPL notes: why van Hecke missed out' }, mine, buy, teams)).toEqual([{ kind: 'mine', label: 'Van Hecke' }]);
     expect(newsTags({ title: 'Gross ruled out' }, mine, buy, teams)[0]!.label).toBe('Groß');
   });
 

@@ -1,6 +1,7 @@
 /**
  * أخبار الفرق (D68): الخبر ده بيتكلم عن لاعب في فريقك، ولا لاعب مرشح للشرا، ولا فريق لاعب عندك؟
- * المطابقة بالاسم زي ما هو مكتوب في FPL (الحروف الكبيرة مهمة، عشان "Hill" ماتطلعش من كلمة عادية).
+ * المطابقة بالاسم زي ما هو مكتوب في FPL. الاسم اللي كلمة واحدة لازم بنفس الحروف الكبيرة (عشان "Hill" ماتطلعش
+ * من كلمة عادية)، واللي من كلمتين أو أكتر من غيرها ("why van Hecke missed out").
  * مابتغيّرش أي توقع. للعرض والترتيب بس.
  */
 
@@ -65,7 +66,9 @@ export function searchName(name: string): string | null {
   return n.length >= 3 ? n : null;
 }
 
-const has = (text: string, word: string) => new RegExp(`(^|[^A-Za-z])${esc(word)}($|[^A-Za-z])`).test(text);
+/** اسم من كلمتين أو أكتر (زي Van Hecke) مميز لوحده، فالحروف الكبيرة مش بتفرق ("van Hecke"). كلمة واحدة لازم بنفس الحروف */
+const has = (text: string, word: string) =>
+  new RegExp(`(^|[^A-Za-z])${esc(word)}($|[^A-Za-z])`, word.includes(' ') ? 'i' : '').test(text);
 
 export function newsTags(
   item: NewsLike,
