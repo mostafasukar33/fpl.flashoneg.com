@@ -1,5 +1,6 @@
 // أخبار الفرق (D68): عناوين وروابط وتواريخ بس من مصادر ثابتة مجانية، ومفيش أي بيانات مستخدم بتخرج.
-// - Cloudflare بيرفض redirect: 'error' قبل ما الطلب يتبعت (ده كان سبب عطل D67)، فبنستخدم 'manual' وأي تحويل = فشل.
+// - Cloudflare بيرفض redirect: 'error' قبل ما الطلب يتبعت (ده كان سبب عطل D67)، فبنستخدم 'manual'، والتحويل
+//   بيتتبع بإيدنا بس لنفس موقع المصدر (مرتين بالكتير). وبعد التصليح ظهر إن FFS بيحوّل الـ feed (301).
 // - المصدر الأساسي Fantasy Football Scout، والاحتياطي BBC Sport (الدوري الإنجليزي).
 // - آخر نتيجة ناجحة بتتحفظ في KV، وبتتعرض بتاريخها لو كل المصادر وقعت. وأي خبر أقدم من 7 أيام بيتشال وقت العرض.
 // - الكاش: نتيجة جديدة 30 دقيقة، والفشل 10 دقايق، فالمصادر والـ KV مش بيتلمسوا غير مرة كل نص ساعة بالكتير لكل داتا سنتر.
@@ -21,6 +22,8 @@ export interface SourceStatus {
   status?: number;
   /** سبب الفشل باختصار */
   error?: string;
+  /** العنوان اللي جات منه الأخبار، أو اللي التحويل كان رايح له (من غير query) */
+  via?: string;
   count?: number;
 }
 
@@ -42,6 +45,8 @@ interface Source {
   id: string;
   name: string;
   url: string;
+  /** الدومينات اللي مسموح التحويل ليها (التحويل لأي مكان تاني = فشل) */
+  hosts: string[];
   links: string[];
   filter: RegExp;
 }
@@ -51,6 +56,7 @@ export const SOURCES: Source[] = [
     id: 'ffs',
     name: 'Fantasy Football Scout',
     url: 'https://www.fantasyfootballscout.co.uk/feed/',
+    hosts: ['fantasyfootballscout.co.uk'],
     links: ['https://www.fantasyfootballscout.co.uk/'],
     filter: NEWS_RE,
   },
@@ -58,6 +64,7 @@ export const SOURCES: Source[] = [
     id: 'bbc',
     name: 'BBC Sport',
     url: 'https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml',
+    hosts: ['bbci.co.uk', 'bbc.co.uk', 'bbc.com'],
     links: ['https://www.bbc.com/sport/', 'https://www.bbc.co.uk/sport/'],
     filter: NEWS_RE,
   },
@@ -114,25 +121,56 @@ export function buildPayload(results: { status: SourceStatus; items: NewsItem[] 
   return { items: [], fetchedAt: null, stale: false, sources };
 }
 
+/** التحويل مسموح بس لنفس موقع المصدر (أو دومين فرعي منه)، وبـ https */
+export function allowedRedirect(src: Source, from: string, location: string | null): string | null {
+  if (!location) return null;
+  try {
+    const u = new URL(location, from);
+    if (u.protocol !== 'https:') return null;
+    return src.hosts.some((h) => u.hostname === h || u.hostname.endsWith('.' + h)) ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+const short = (u: string) => {
+  try {
+    const x = new URL(u);
+    return (x.hostname + x.pathname).slice(0, 120);
+  } catch {
+    return u.slice(0, 120);
+  }
+};
+
 async function fetchSource(src: Source, now: number, fetcher: typeof fetch): Promise<{ status: SourceStatus; items: NewsItem[] }> {
   const base = { id: src.id, name: src.name };
+  let url = src.url;
   try {
-    const res = await fetcher(src.url, {
-      redirect: 'manual',
-      headers: { 'user-agent': UA, accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8' },
-      signal: AbortSignal.timeout(6000),
-    });
-    if (res.status >= 300 && res.status < 400) {
-      return { status: { ...base, ok: false, status: res.status, error: 'redirect' }, items: [] };
+    for (let hop = 0; ; hop++) {
+      const res = await fetcher(url, {
+        redirect: 'manual',
+        headers: { 'user-agent': UA, accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8' },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get('location');
+        const next = allowedRedirect(src, url, loc);
+        if (!next || hop >= 2) {
+          return { status: { ...base, ok: false, status: res.status, error: next ? 'too_many_redirects' : 'redirect', ...(loc ? { via: short(new URL(loc, url).toString()) } : {}) }, items: [] };
+        }
+        url = next;
+        continue;
+      }
+      const via = url === src.url ? {} : { via: short(url) };
+      if (!res.ok) {
+        const blocked = res.headers.get('cf-mitigated') ? 'blocked_challenge' : 'http_error';
+        return { status: { ...base, ok: false, status: res.status, error: blocked, ...via }, items: [] };
+      }
+      const text = await res.text();
+      if (!/<rss|<feed/i.test(text.slice(0, 2000))) return { status: { ...base, ok: false, status: res.status, error: 'not_rss', ...via }, items: [] };
+      const items = headlines(text, now, src);
+      return { status: { ...base, ok: true, status: res.status, count: items.length, ...via }, items };
     }
-    if (!res.ok) {
-      const blocked = res.headers.get('cf-mitigated') ? 'blocked_challenge' : 'http_error';
-      return { status: { ...base, ok: false, status: res.status, error: blocked }, items: [] };
-    }
-    const text = await res.text();
-    if (!/<rss|<feed/i.test(text.slice(0, 2000))) return { status: { ...base, ok: false, status: res.status, error: 'not_rss' }, items: [] };
-    const items = headlines(text, now, src);
-    return { status: { ...base, ok: true, status: res.status, count: items.length }, items };
   } catch (e) {
     const msg = String((e as Error)?.name === 'TimeoutError' ? 'timeout' : (e as Error)?.message ?? e).slice(0, 120);
     return { status: { ...base, ok: false, error: msg }, items: [] };
@@ -140,7 +178,7 @@ async function fetchSource(src: Source, now: number, fetcher: typeof fetch): Pro
 }
 
 const KV_KEY = 'news:last';
-const CACHE_KEY = 'https://fpl.flashoneg.com/__cache/team-news-v2';
+const CACHE_KEY = 'https://fpl.flashoneg.com/__cache/team-news-v3';
 
 /** الـ endpoint: كاش الداتا سنتر الأول، وبعده المصادر، وبعده آخر نتيجة ناجحة من KV */
 export async function teamNewsResponse(

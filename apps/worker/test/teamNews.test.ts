@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { headlines, mergeNews, buildPayload, teamNewsResponse, SOURCES, type NewsPayload } from '../src/teamNews';
+import { headlines, mergeNews, buildPayload, teamNewsResponse, allowedRedirect, SOURCES, type NewsPayload } from '../src/teamNews';
 
 const NOW = Date.UTC(2026, 11, 16);
 const date = (ms: number) => new Date(ms).toUTCString();
@@ -102,5 +102,28 @@ describe('endpoint أخبار الفرق', () => {
     expect(p.items).toHaveLength(1);
     expect(p.sources.map((s) => s.error)).toEqual(['boom', 'redirect']);
     expect(JSON.parse(e.kvVal()!)).toEqual(saved);
+  });
+
+  it('التحويل (301) لنفس الموقع بيتتبع، ولموقع تاني لأ', async () => {
+    const e = env();
+    const seen: string[] = [];
+    const fetcher = (async (url: string) => {
+      seen.push(url);
+      if (url === SOURCES[0]!.url) return new Response(null, { status: 301, headers: { location: '/feed' } });
+      if (url === 'https://www.fantasyfootballscout.co.uk/feed') return new Response(rss(ffsItem('Team news: Saka doubt')), { status: 200 });
+      return new Response(null, { status: 302, headers: { location: 'https://evil.example/rss' } });
+    }) as unknown as typeof fetch;
+    const p = (await (await teamNewsResponse(e.kv, e.ctx, {}, { cache: e.cache, fetcher, now: NOW })).json()) as NewsPayload;
+    expect(p.sources[0]).toMatchObject({ ok: true, count: 1, via: 'www.fantasyfootballscout.co.uk/feed' });
+    expect(p.sources[1]).toMatchObject({ ok: false, status: 302, error: 'redirect', via: 'evil.example/rss' });
+    expect(seen).not.toContain('https://evil.example/rss');
+  });
+
+  it('التحويل: https بس، ودومين فرعي من نفس الموقع مسموح', () => {
+    const ffs = SOURCES[0]!;
+    expect(allowedRedirect(ffs, ffs.url, 'https://fantasyfootballscout.co.uk/feed/')).toBe('https://fantasyfootballscout.co.uk/feed/');
+    expect(allowedRedirect(ffs, ffs.url, 'http://www.fantasyfootballscout.co.uk/feed/')).toBeNull();
+    expect(allowedRedirect(ffs, ffs.url, 'https://fantasyfootballscout.co.uk.evil.com/')).toBeNull();
+    expect(allowedRedirect(SOURCES[1]!, SOURCES[1]!.url, 'https://www.bbc.co.uk/x')).toBe('https://www.bbc.co.uk/x');
   });
 });
