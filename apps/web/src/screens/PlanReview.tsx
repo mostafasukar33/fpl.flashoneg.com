@@ -1,0 +1,222 @@
+import { useEffect, useState } from 'preact/hooks';
+import type { PlanResult, OptionView } from '../brainTypes';
+import { Card, Signed, cairo } from '../ui';
+import type { PlanComparison } from '@fpl/core';
+
+const pct = (x: number) => Math.round(100 * x) + '%';
+type Signal = PlanComparison['signals'][number];
+
+export function CaptainOdds({ s }: { s?: Signal }) {
+  if (!s) return null;
+  return (
+    <div class="mt-1 text-xs leading-5 text-mute">
+      يبدأ {pct(s.start)} · يسجل {pct(s.goal)} · يصنع {pct(s.assist)}
+      <br />
+      ١٠ نقط أو أكتر {pct(s.haul)} · نقطتين أو أقل {pct(s.low)}
+    </div>
+  );
+}
+
+export function SaleCheck({ s, buy, teams }: { s?: Signal; buy?: Signal; teams: Record<string, string> }) {
+  if (!s) return null;
+  const reasons = [
+    s.season && s.season.xg - s.season.goals >= 2 && 'فرص الموسم أحسن من أهدافه بفارق هدفين على الأقل',
+    s.pen && 'أول اختيار للبلنتيات',
+    s.start >= 0.8 && 'فرصة بداية عالية',
+    s.fixtures.some((f) => f.xg + f.xa >= 0.5) && 'فرص هجومية كويسة',
+    s.fixtures.some((f) => f.cs >= 0.45) && 'فرصة كلين شيت كويسة',
+    buy && buy.start + 0.15 < s.start && 'البديل أقل في فرصة البداية',
+    buy && s.haul > buy.haul && 'فرصته في ١٠ نقط أعلى من البديل',
+  ].filter(Boolean);
+  return (
+    <div class="mt-2 text-xs leading-5 text-mute">
+      {reasons.length > 0 && <p class="font-semibold text-warn">راجع البيع · {reasons.join('، ')}</p>}
+      {s.fixtures.map((f) => (
+        <p>
+          {teams[f.opp] ?? '#' + f.opp} {f.home ? 'على أرضه' : 'برّه'} · متوسط الأهداف والأسيستات المتوقعة{' '}
+          {(f.xg + f.xa).toFixed(2)} · كلين شيت {pct(f.cs)}
+        </p>
+      ))}
+      يبدأ {pct(s.start)} · ١٠ نقط أو أكتر {pct(s.haul)}
+    </div>
+  );
+}
+
+export function PlanReview({ r, opt }: { r: PlanResult; opt: OptionView }) {
+  const c = r.comparison;
+  if (!c?.rows.length) return null;
+  const pm = new Map(r.players.map((p) => [p.id, p]));
+  const name = (id: number) => pm.get(id)?.name ?? '#' + id;
+  const relevant = new Set([...opt.squadAfter, ...c.rows.flatMap((row) => row.moves.flatMap((m) => [m.in, m.out]))]);
+  const updates = r.updates?.filter((x) => relevant.has(x.id)) ?? [];
+  const base = c.rows[0]!;
+  const selected = c.rows.find(
+    (x) =>
+      x.moves.length === opt.moves.length && x.moves.every((m) => opt.moves.some((y) => m.in === y.in && m.out === y.out)),
+  );
+  const focus = c.rows.find((x) => x.cautious);
+  return (
+    <>
+      <Card title="أغيّر كام لاعب؟" sub="الجولة دي بعد الخصم، من غير شيبس">
+        {focus && (
+          <p class="mb-3 text-sm font-semibold text-brand">
+            البديل الحذر للتجربة · {focus.moves.length ? 'غيّر ' + focus.moves.length : 'خزّن التبديلات'}
+          </p>
+        )}
+        {selected && selected.moves.length > 0 && (
+          <div class="mb-3 rounded-xl bg-card2 p-3 text-sm">
+            <p>
+              اختيارك الحالي قدام التخزين · <Signed v={selected.net - base.net} tone /> نقطة متوقعة
+            </p>
+            {selected.waitGain != null && selected.waitGain > 0 && (
+              <p class="text-warn">التأجيل جولة ممكن يوفر {selected.waitGain.toFixed(1)} نقطة لو الأسعار فضلت ثابتة.</p>
+            )}
+            {selected.loss > selected.win && <p class="text-warn">الخسارة اتكررت أكتر من المكسب في المحاكاة.</p>}
+          </div>
+        )}
+        <div class="grid grid-cols-4 pb-2 text-center text-xs text-mute">
+          <span>تبديلات</span>
+          <span>متوقع</span>
+          <span>تكسب</span>
+          <span>تخسر</span>
+        </div>
+        {c.rows.map((row, k) => {
+          const prev = c.rows[k - 1];
+          return (
+            <details key={k} class="border-t border-line">
+              <summary class="grid min-h-11 cursor-pointer grid-cols-4 items-center text-center text-sm font-semibold">
+                <span>{row.moves.length} ‹</span>
+                <span>{row.net.toFixed(1)}</span>
+                <span class="text-brand">{k ? pct(row.win) : '—'}</span>
+                <span class="text-bad">{k ? pct(row.loss) : '—'}</span>
+              </summary>
+              <div class="space-y-1.5 rounded-xl bg-card2 p-3 text-sm">
+                {!k && <p>نفس الـ١٥ مع أفضل تشكيل وكابتن حسب التوقعات.</p>}
+                {row.moves.map((m) => (
+                  <p>
+                    بيع <bdi>{name(m.out)}</bdi> واشتري <bdi>{name(m.in)}</bdi>
+                  </p>
+                ))}
+                <p>
+                  خصم {4 * row.hits} · معاك {row.ft} مجانية الجولة الجاية
+                </p>
+                {prev && (
+                  <>
+                    <p>
+                      عن خطة {prev.moves.length} تبديلات <Signed v={row.net - prev.net} /> · عن التخزين{' '}
+                      <Signed v={row.net - base.net} />
+                    </p>
+                    <p>
+                      الفرق المرجّح على {r.gws.length} جولات <Signed v={row.gain} />
+                    </p>
+                    <p>
+                      تعادل {pct(1 - row.win - row.loss)} · خسارة ١٠ نقط أو أكتر {pct(row.bigLoss)}
+                    </p>
+                    {row.waitGain !== null && (
+                      <p class={row.waitGain > 0 ? 'text-warn' : ''}>
+                        لو أجلت نفس التبديلات جولة <Signed v={row.waitGain} /> نقطة مقارنة بتنفيذها دلوقتي، بافتراض ثبات
+                        الأسعار وإمكانية الشراء.
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
+            </details>
+          );
+        })}
+        <p class="mt-2 text-xs leading-5 text-mute">
+          دوس على أي صف للتفاصيل. دي أفضل بدائل لقيناها لكل عدد. نسب الفوز والخسارة قدام التخزين في{' '}
+          {c.n.toLocaleString('en-US')} محاكاة تقريبية. اللعيبة المختلفة بتتحسب بشكل مستقل حتى في نفس الماتش. البديل الحذر
+          بيدي وزن أكبر للجولة دي وتقليل التغييرات، ومش بيغيّر التذكير.
+        </p>
+      </Card>
+      <Card
+        title="قبل الديدلاين"
+        sub={
+          r.playersAt
+            ? 'بيانات فانتازي · ' +
+              cairo(r.playersAt, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+            : undefined
+        }
+      >
+        {r.congested?.filter((id) => relevant.has(id)).length ? (
+          <p class="mb-2 text-xs text-warn">
+            أقل من ٤ أيام بين ماتشين في الدوري حوالين الجولة دي، راجع التدوير ·{' '}
+            {r.congested
+              .filter((id) => relevant.has(id))
+              .map(name)
+              .join('، ')}
+          </p>
+        ) : null}
+        {!updates.length && (
+          <p class="text-sm text-mute">مفيش تنبيه طبي أو خبر ظاهر للعيبة دي في آخر بيانات فانتازي. المشاركة مش مضمونة.</p>
+        )}
+        {updates.map((u) => (
+          <div key={u.id} class="border-b border-line py-2 text-sm">
+            <bdi class="font-bold">{name(u.id)}</bdi> {u.chance != null && '· فرصة المشاركة ' + u.chance + '%'}
+            <p dir="auto" class="text-mute">
+              {u.news}
+            </p>
+          </div>
+        ))}
+        <a
+          href="https://www.premierleague.com/en/latest-player-injuries"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="mt-2 inline-block text-sm font-bold text-brand"
+        >
+          راجع آخر أخبار الإصابات من الدوري ↗
+        </a>
+        <TeamNews />
+      </Card>
+    </>
+  );
+}
+
+function TeamNews() {
+  const [items, setItems] = useState<{ title: string; link: string; at: number }[] | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch('/api/team-news', { signal: ctrl.signal })
+      .then(async (res) => (res.ok ? res.json() : []))
+      .then((x) => setItems(Array.isArray(x) ? x : []))
+      .catch(() => {
+        if (!ctrl.signal.aborted) setItems([]);
+      });
+    return () => ctrl.abort();
+  }, []);
+  return (
+    <details class="mt-3 border-t border-line pt-3 text-sm">
+      <summary class="cursor-pointer font-bold">أخبار الفرق والتدوير · Fantasy Football Scout</summary>
+      <p class="mt-2 text-xs text-mute">
+        عناوين للمراجعة، مابتغيّرش التوقعات تلقائي. راجع تصريحات المدرب والتدريبات وماتشات الكأس وأوروبا قبل البيع.
+      </p>
+      {items === null
+        ? 'تحميل الأخبار…'
+        : !items.length
+          ? 'مفيش عناوين حديثة متاحة دلوقتي.'
+          : items.map((x) => (
+              <a
+                class="block border-b border-line py-2"
+                href={x.link}
+                key={x.link}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span class="text-xs text-mute">
+                  {cairo(x.at, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+                </span>
+                <p dir="auto">{x.title} ↗</p>
+              </a>
+            ))}
+      <a
+        class="mt-2 inline-block font-bold text-brand"
+        href="https://www.fantasyfootballscout.co.uk/team-news"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        التشكيلات المتوقعة لكل فريق ↗
+      </a>
+    </details>
+  );
+}

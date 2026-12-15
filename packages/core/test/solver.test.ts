@@ -207,3 +207,40 @@ describe('solver: real team 3502303 before GW15', () => {
     expect(after.squad).toHaveLength(15);
   });
 });
+
+import { alternatives, cautiousChoice, comparePlans, scoringPts, shortRest, type Projection } from '../src';
+
+describe('مقارنة التبديلات',()=>{
+  const players=league();
+  const input:PlanInput={players,squad:squadOf(players),bank:200,ft:4,gws:[1,2,3,4,5,6],beam:12};
+  const plan=planNext(input,true);
+  it('المقارنة مش بتغير الخطة وبتحترم العدد والتكلفة',()=>{
+    expect(plan.options).toEqual(planNext(input).options);
+    expect(alternatives(plan).slice(0,5).map(x=>x.moves.length)).toEqual([0,1,2,3,4]);
+    for(const o of alternatives(plan))expect(o.hits).toBe(Math.max(0,o.moves.length-4));
+    expect(cautiousChoice({...plan,recommended:'roll'}).moves).toHaveLength(0);
+  });
+  it('نفس السيناريو للاعب المشترك والخصم بيتحسب مرة والتأجيل بيوفر خصم',()=>{
+    const projections=new Map(players.map(p=>[p.id,{id:p.id,pos:p.pos,next:[{
+      pPlay:1,p60:1,mins:90,xg:0,xa:0,lamAgainst:0,dcProb:0,saves:0,opp:1,home:true,pCS:1,
+    }]} as Projection]));
+    const a=comparePlans(input,plan,projections,scoringPts(),{1:1},200);
+    expect(a).toEqual(comparePlans(input,plan,projections,scoringPts(),{1:1},200));
+    expect(a.rows[0]!.loss+a.rows[0]!.win).toBe(0);
+    expect(a.signals[1]?.pen).toBe(true);
+    const fifth=a.rows.find(x=>x.moves.length===5)!;
+    expect(fifth.hits).toBe(1);
+    expect(fifth.waitGain).toBeCloseTo(a.rows[0]!.net-fifth.net);
+    expect(a.rows.every(x=>x.win+x.loss<=1 && x.bigLoss<=x.loss)).toBe(true);
+  });
+  it('اللاعب من غير مباراة ما نعرضلوش احتمال وهمي',()=>{
+    const c=comparePlans(input,plan,new Map(),scoringPts(),{},50);
+    expect(c.signals).toEqual({});
+    expect(c.rows.every(x=>x.hits?x.loss===1:x.loss===0)).toBe(true);
+  });
+  it('تدوير لو فيه أقل من ٩٦ ساعة بين ماتشين لنفس الفريق',()=>{
+    const fx={id:1,home:5,away:3,event:1,kickoff:'2026-12-10T12:00Z',finished:false,hs:null,as:null};
+    expect([...shortRest([fx,{...fx,id:2,event:2,away:4,kickoff:'2026-12-13T15:00Z'}],1)]).toEqual([5]);
+    expect(shortRest([fx,{...fx,id:2,kickoff:null}],1).size).toBe(0);
+  });
+});

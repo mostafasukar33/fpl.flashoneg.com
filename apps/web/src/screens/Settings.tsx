@@ -317,13 +317,13 @@ export function Settings() {
           value={s.plan.risk}
           onChange={(k) => update({ plan: { ...s.plan, risk: k } })}
           options={[
-            { value: 'safe', label: 'آمن' },
+            { value: 'safe', label: 'حذر' },
             { value: 'balanced', label: 'متوازن' },
             { value: 'bold', label: 'جريء' },
           ]}
         />
         <Help label="الفرق بينهم إيه؟">
-          <p>المساعد بيقترح -4 لو مكسبها على 6 جولات أكبر من 4 نقط + هامش: آمن 3، ومتوازن 0.75، وجريء 0.5. والآمن كمان بيبعد عن اللاعبين اللي مش مضمون يلعبوا.</p>
+          <p>المساعد بيقترح -4 لو مكسبها على 6 جولات أكبر من 4 نقط + هامش: حذر 3، ومتوازن 0.75، وجريء 0.5. والحذر كمان بيبعد عن اللاعبين اللي مش مضمون يلعبوا.</p>
         </Help>
 
         <div class="mt-4 flex items-center justify-between gap-2 border-t border-line pt-4">

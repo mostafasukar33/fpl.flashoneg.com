@@ -185,6 +185,8 @@ describe('سجل القرارات: خطة اتحسبت بعد تبديلاتك (
     expect(e.followedGain).toBeNull();
     const s = summarizeLedger([e]);
     expect(s.transfersDelta).toBe(0);
+    expect(s.captainOnly).toBe(1);
+    expect(s.same).toBe(0);
     expect(s.planBetter).toBe(0);
   });
 
@@ -201,5 +203,28 @@ describe('سجل القرارات: خطة اتحسبت بعد تبديلاتك (
     expect(e.transfers.skipReason).toBeUndefined();
     expect(e.followed).toBe(true);
     expect(e.followedGain).toBe(7);
+  });
+});
+
+import { auditTransfers, unchanged, type Position } from '../src';
+describe('حاسب المساعد',()=>{
+  it('الخصم مرة واحدة، ولا تقييم لفترة فيها جولة ناقصة أو خطة ضايعة',()=>{
+    const points=pts({5:[2,90],100:[5,90]});
+    const e=ledgerEntry({plan:plan({hits:1}),prevSquad:prev,squad:squad(prev,1,2),result:{points:40,hitsCost:0},points});
+    expect(auditTransfers(e,()=>points).map(a=>a.net)).toEqual([-1,5,14]);
+    expect(auditTransfers(e,g=>g===16?null:points)).toHaveLength(1);
+    e.transfers.skipReason='after_transfers';
+    expect(auditTransfers(e,()=>points)).toEqual([]);
+  });
+  it('الدكة والنايب في الفريق القديم، واستبعاد الفري هيت والنسخة الناقصة',()=>{
+    const pos:Position[]=['GKP','DEF','DEF','DEF','MID','MID','MID','MID','FWD','FWD','FWD','GKP','MID','DEF','DEF'];
+    const byId=new Map(prev.map(id=>[id,pos[id-1]!]));
+    const s=squad(prev,2,5);
+    const points=pts({1:[1,90],5:[4,90],13:[20,90],14:[-2,90]});
+    // باقي الأساسيين لعبوا بصفر عشان مفيش غير تبديل المدافع
+    for(let id=3;id<=11;id++) if(id!==5) points.set(id,{min:90,pts:0});
+    expect(unchanged(s,16,points,byId)).toBe(7);
+    expect(unchanged({...s,chip:'freehit'},16,points,byId)).toBeNull();
+    expect(unchanged(s,17,points,byId)).toBeNull();
   });
 });

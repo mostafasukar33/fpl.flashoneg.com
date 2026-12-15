@@ -577,7 +577,7 @@ export function Empty(p: { icon?: IconName; title: ComponentChildren; sub?: Comp
 /** اسم لاتيني جوه كلام عربي */
 export const Name = (p: { children?: string | null }) => <bdi>{p.children ?? ""}</bdi>;
 
-/** المدى الصادق (من الـ Monte Carlo) بكلام بسيط: "من 2 لـ 11" ومعاه "مضمون" أو "مقامرة" */
+/** المدى الصادق (من الـ Monte Carlo) بكلام بسيط: "من 2 لـ 11" ومعاه "مدى ضيق" أو "مقامرة" */
 export function Range(p: { r: [number, number] | null | undefined; label?: (lo: number, hi: number) => 'safe' | 'gamble' | null }) {
   if (!p.r) return null;
   const [lo, hi] = p.r;
@@ -589,7 +589,7 @@ export function Range(p: { r: [number, number] | null | undefined; label?: (lo: 
       </span>
       {l && (
         <Badge tone={l === 'safe' ? 'brand' : 'warn'} class="!text-[12px] !leading-5">
-          {l === 'safe' ? 'مضمون' : 'مقامرة'}
+          {l === 'safe' ? 'مدى ضيق' : 'مقامرة'}
         </Badge>
       )}
     </span>

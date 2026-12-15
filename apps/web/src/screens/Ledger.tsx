@@ -103,12 +103,30 @@ function GwCard(p: { e: LedgerEntry }) {
         {done ? (
           <Stats cols={2}>
             <Stat label="نقطك" value={e.actual} big center />
-            <Stat label="الخطة (تقريبي)" value={e.planPoints} big center />
+            {t.skipReason ? <Stat label="فرق الكابتن بس" value={c.delta} center /> : <Stat label="الخطة (تقريبي)" value={e.planPoints} big center />}
           </Stats>
         ) : (
           <Note>الديدلاين عدّى. الأرقام هتطلع بعد ما الجولة تخلص والنقط تتأكد.</Note>
         )}
-        {e.delta !== null && <Verdict delta={e.delta} />}
+        {e.delta !== null && !t.skipReason && <Verdict delta={e.delta} />}
+        {e.unchangedPoints!=null && e.actual!=null && (
+          <div class="rounded-xl bg-card2 p-3 text-sm">
+            <p>لو سيبت فريق الجولة اللي فاتت بنفس الدكة والكابتن <b>{e.unchangedPoints}</b></p>
+            <p>فرق نتيجتك بعد الخصم <Signed n={e.actual-e.unchangedPoints}/> نقطة</p>
+            <p class="text-xs text-mute">يشمل تغيير التشكيل والشارة، حتى لو التغييرات من اختيارك.</p>
+          </div>
+        )}
+        {e.audit?.map(a=>{
+          const worst=a.moves.reduce<typeof a.moves[number]|null>((x,m)=>m.diff<(x?.diff??0)?m:x,null);
+          return a.moves.length>0 && <details key={a.span} class="rounded-xl border border-line p-3 text-sm">
+            <summary class="cursor-pointer">التبديلات المقترحة بعد {a.span===1?'جولة':a.span+' جولات'} · <Signed n={a.net}/> نقطة</summary>
+            <p class="my-2">نجح {a.moves.filter(m=>m.diff>0).length} من {a.moves.length} قبل الخصم</p>
+            {a.moves.map(m=><p>بيع <bdi>{m.out}</bdi> وشراء <bdi>{m.in}</bdi> <Signed n={m.diff}/></p>)}
+            {worst && <p class="mt-2 text-warn">أكبر خسارة من بيع <bdi>{worst.out}</bdi> · {Math.abs(worst.diff)} نقطة</p>}
+            <p class="mt-1 text-xs text-mute">مقارنة نقط اللعيبة لو فضلت معاهم المدة كلها. الإجمالي بعد خصم التبديلات مرة واحدة، من غير الدكة والكابتن.</p>
+          </details>;
+        })}
+
 
         <div class="rounded-xl border border-line">
           <Row
@@ -179,11 +197,11 @@ export function SummaryBox(p: { s: LedgerSummary }) {
   const s = p.s;
   return (
     <div class="space-y-3">
-      <Verdict delta={s.delta} big />
+      {s.captainOnly ? <p>فرق الخطة عنك في القرارات القابلة للمقارنة <Signed n={s.delta}/> · في {s.captainOnly} من الجولات اتحسب الكابتن بس.</p> : <Verdict delta={s.delta} big />}
       <Stats cols={3}>
         <Stat label="من الكابتن" value={<Signed n={s.captainDelta} />} center />
         <Stat label="من التبديلات" value={<Signed n={s.transfersDelta} />} center />
-        <Stat label="تبديلاتنا كسّبتك" value={<Signed n={s.followedGain} class={s.followedGain >= 0 ? 'text-brand' : 'text-bad'} />} center />
+        <Stat label="المنفّذ قبل الخصم" value={<Signed n={s.followedGain} class={s.followedGain >= 0 ? 'text-brand' : 'text-bad'} />} center />
       </Stats>
       <div class="flex flex-wrap gap-1.5">
         <Badge>{s.gws} جولة</Badge>
@@ -210,9 +228,10 @@ export function Ledger() {
   }, []);
 
   const entries = data?.entries ?? [];
+  const audits = entries.flatMap(e=>e.audit?.filter(a=>a.span===1 && a.moves.length)??[]);
   return (
     <Page>
-      <PageHeader title="سجل القرارات" sub="اقتراحاتنا قدام اللي عملته كل جولة" back />
+      <PageHeader title="حاسب المساعد" sub="اقتراحاتنا قدام اللي عملته كل جولة" back />
       {err && <ErrorBox>{err}</ErrorBox>}
       {!data && !err && <Skeleton h="h-48" />}
       {data && (data.pending || !entries.length) && (
@@ -222,6 +241,7 @@ export function Ledger() {
       )}
       {data?.summary && data.summary.gws > 0 && (
         <Card title="الموسم لحد دلوقتي">
+          {audits.length>0 && <p class="mb-3 text-sm">صافي التبديلات المقترحة في أول جولة لكل خطة بعد الخصم <Signed n={audits.reduce((v,a)=>v+a.net,0)}/> نقطة من {audits.length} جولات فيها اقتراحات قابلة للقياس.</p>}
           <SummaryBox s={data.summary} />
           <Help label="بنحسبها إزاي؟">
             <p>كل جولة: الأبلكيشن اقترح إيه، وانت عملت إيه، وكل واحد جاب كام.</p>

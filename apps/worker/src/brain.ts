@@ -15,7 +15,7 @@ import {
   matchEvents,
   packPicks,
   reviewPlan,
-  ledgerEntry,
+  ledgerEntry, auditTransfers, unchanged, type Position,
   summarizeLedger,
   planAfterTransfers,
   planLogAction,
@@ -88,7 +88,7 @@ const HOUR = 60 * MIN;
 /** أسعار المراهنات داخلة في الموديل؟ (من ملف الأرقام المتدرب) */
 const MARKET_ON = !!PARAMS.market && (PARAMS.market.weight > 0 || (PARAMS.market.def ?? 0) > 0);
 const ODDS_URL = 'https://www.football-data.co.uk/fixtures.csv';
-export const VERSION = 'd66-2026-12-15';
+export const VERSION = 'd67-2026-12-15';
 
 export interface ApiResult {
   status: number;
@@ -1413,7 +1413,24 @@ export class Brain extends DurableObject<Env> {
     const raw = this.teamRaw(teamId);
     const now = Date.now();
     const passed = new Set(boot.events.filter((e) => Date.parse(e.deadline_time) <= now).map((e) => e.id));
-    const names = new Map((this.allPlayers()?.rows ?? []).map((r) => [r[0], r[1]]));
+    const players = this.allPlayers()?.rows ?? [];
+    const names = new Map(players.map(r=>[r[0],r[1]]));
+    const positions = new Map<number,Position>();
+    for(const p of players) {
+      const pos = (['GKP','DEF','MID','FWD'] as const)[p[3]-1];
+      if(pos) positions.set(p[0],pos);
+    }
+    const cache = new Map<number,GwPoints>();
+    const read = (gw:number) => {
+      if(!boot.events.some(e=>e.id===gw && e.finished && e.data_checked)) return null;
+      if(cache.has(gw)) return cache.get(gw)!;
+      const row=this.sql.exec<{data:string}>('SELECT data FROM gw_rows WHERE gw = ?',gw).toArray()[0];
+      if(!row) return null;
+      const points:GwPoints=new Map();
+      for(const x of JSON.parse(row.data) as {id:number;pts:number;min:number}[]) points.set(x.id,{pts:x.pts,min:x.min});
+      cache.set(gw,points);
+      return points;
+    };
     const entries = this.sql
       .exec<{ k: string; v: string }>('SELECT k, v FROM meta WHERE k LIKE ?', `planlog:${teamId}:%`)
       .toArray()
@@ -1422,14 +1439,9 @@ export class Brain extends DurableObject<Env> {
       .filter((p) => passed.has(p.gw))
       .sort((a, b) => b.gw - a.gw)
       .map((plan) => {
-        const row = this.sql.exec<{ data: string }>('SELECT data FROM gw_rows WHERE gw = ?', plan.gw).toArray()[0];
-        let points: GwPoints | null = null;
-        if (row) {
-          points = new Map();
-          for (const x of JSON.parse(row.data) as { id: number; pts: number; min: number }[]) points.set(x.id, { pts: x.pts, min: x.min });
-        }
+        const points = read(plan.gw);
         const h = raw?.history.current.find((c) => c.event === plan.gw);
-        return ledgerEntry({
+        const entry = ledgerEntry({
           plan,
           prevSquad: this.getMeta<number[]>(`prevsquad:${teamId}:${plan.gw}`),
           squad: this.getMeta<SquadSnapshot>(`squad:${teamId}:${plan.gw}`),
@@ -1438,6 +1450,11 @@ export class Brain extends DurableObject<Env> {
           names,
           transfers: raw?.transfers,
         });
+        const prev = this.getMeta<SquadSnapshot>(`squad:${teamId}:${plan.gw-1}`);
+        entry.unchangedPoints = points && entry.status==='done' && !entry.chip.actual
+          ? unchanged(prev,plan.gw,points,positions) : null;
+        entry.audit = auditTransfers(entry,read);
+        return entry;
       });
     return { status: 200, body: { teamId, entries, summary: summarizeLedger(entries) } };
   }

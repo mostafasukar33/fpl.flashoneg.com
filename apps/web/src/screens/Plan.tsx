@@ -1,3 +1,4 @@
+import { CaptainOdds, PlanReview, SaleCheck } from './PlanReview';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { bestLineup, CHIP_AR, chipToPlay, lineupDiff, ownLineup, pitchRows, leagueCaptain, leagueInsight, leagueStance, money, standingsPages, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type ChipPlanItem, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
 import { api, cachedGet } from '../api';
@@ -8,7 +9,7 @@ import { Pitch, Spot } from '../pitch';
 import { RecordButton, RecordedBanner } from '../recorded';
 import { Badge, Btn, cairo, CapBadge, Card, Check, ErrorBox, Fold, HeaderBtn, Help, Icon, IconTile, LinkBtn, Money, Name, Note, Page, PageHeader, PageSkeleton, Pill, Range, Row, ScrollRow, Segmented, Signed, Skeleton, Stat, Stats, SubHead, TeamTag, Updated } from '../ui';
 
-const KIND_AR = { safe: 'آمن', bold: 'جريء', roll: 'خزّن' } as const;
+const KIND_AR = { safe: 'بدون خصم', bold: 'جريء', roll: 'خزّن' } as const;
 const x1 = (n: number) => n.toFixed(1);
 const pct = (n: number | null) => (n === null ? '-' : `${Math.round(n * 100)}%`);
 
@@ -153,7 +154,7 @@ export function Plan() {
       )}
     </>
   );
-  const sumXp = (p?: PlanPlayer) => (p ? p.xp.reduce((a, b) => a + b, 0) : 0);
+  const nextXp = (p?: PlanPlayer) => p?.xp[0] ?? 0;
 
   return (
     <Page>
@@ -196,6 +197,7 @@ export function Plan() {
         />
       )}
 
+      <PlanReview r={r} opt={opt} />
       <Card
         title="التبديلات"
         sub={opt.moves.length ? `${opt.moves.length === 1 ? 'تبديلة واحدة' : `${opt.moves.length} تبديلات`}${opt.hits ? ` · خصم -${opt.hits * 4}` : ' · مجانًا'}` : undefined}
@@ -222,15 +224,16 @@ export function Plan() {
                       <PlayerLine pl={i} teams={teams} />
                       <Money v={i?.price ?? 0} class="ms-auto shrink-0 text-xs text-mute" />
                     </div>
+                    <SaleCheck s={r.comparison?.signals[m.out]} buy={r.comparison?.signals[m.in]} teams={teams}/>
                     {r.ranges?.[m.in] && (
                       <div class="ps-8">
                         <Range r={r.ranges[m.in]} label={rangeLabel} />
                       </div>
                     )}
                   </div>
-                  <div class="w-14 shrink-0 rounded-xl bg-brand/10 py-1.5 text-center">
+                  <div class="w-14 shrink-0 rounded-xl bg-card2 py-1.5 text-center">
                     <div class="font-bold text-brand">
-                      <Signed v={sumXp(i) - sumXp(o)} />
+                      <Signed v={nextXp(i) - nextXp(o)} tone />
                     </div>
                     <div class="text-[11px] text-mute">نقطة</div>
                   </div>
@@ -247,8 +250,8 @@ export function Plan() {
         </Stats>
         <RecordButton team={st.team?.team} moves={opt.moves} onDone={() => setForce((f) => f + 1)} />
         <Help>
-          <p>الرقم الأخضر جنب كل تبديلة = النقط اللي هتكسبها على 6 جولات (الجولات البعيدة وزنها أقل).</p>
-          <p>"من كذا لـ كذا" = في 80% من المرات نقط اللاعب بتقع في المدى ده. "مضمون" = مدى ضيق، و"مقامرة" = مدى واسع وسقفه عالي.</p>
+          <p>الرقم جنب كل تبديلة هو فرق توقع اللاعبَين الجولة دي قبل الخصم. تأثير الدكة والكابتن والخصم ظاهر في مقارنة الخطط. الرقم تحت اختيارات الخطة فوق محسوب على الجولات الجاية بوزن أقل للبعيدة.</p>
+          <p>"من كذا لـ كذا" = في 80% من المرات نقط اللاعب بتقع في المدى ده. "مدى ضيق" = تفاوت أقل، و"مقامرة" = مدى واسع وسقفه عالي.</p>
         </Help>
       </Card>
 
@@ -260,13 +263,13 @@ export function Plan() {
               <div class="min-w-0 flex-1">
                 <PlayerLine pl={pm.get(c.id)} teams={teams} />
                 <Range r={c.range} label={rangeLabel} />
+                <CaptainOdds s={r.comparison?.signals[c.id]} />
               </div>
               <div class="shrink-0 text-end">
                 <div class="text-lg font-bold leading-tight">{x1(c.xp)}</div>
                 <div class="flex items-center justify-end gap-1 text-xs text-mute" title="احتمال 10 نقط أو أكتر">
                   {c.style !== 'safe' && <Badge tone="warn" class="!leading-5">جريء</Badge>}
-                  <Icon name="target" class="h-3.5 w-3.5" />
-                  {pct(c.pHaul)}
+                  {!r.comparison?.signals[c.id] && <><Icon name="target" class="h-3.5 w-3.5" />{pct(c.pHaul)}</>}
                 </div>
               </div>
             </li>

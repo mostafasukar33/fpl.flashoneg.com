@@ -71,6 +71,8 @@ export interface LedgerMove {
 }
 
 export interface LedgerEntry {
+  unchangedPoints?: number | null;
+  audit?: ReturnType<typeof import('./audit').auditTransfers>;
   gw: number;
   status: 'pending' | 'done';
   /** الخطة اتعملت فين: السيرفر ولا الموبايل */
@@ -224,6 +226,7 @@ export function ledgerEntry(i: LedgerInput): LedgerEntry {
 }
 
 export interface LedgerSummary {
+  captainOnly?: number;
   /** الجولات اللي خلصت واتحسبت */
   gws: number;
   /** مجموع (الخطة − انت): لو موجب، الخطة كانت هتكسبك النقط دي */
@@ -243,11 +246,13 @@ export interface LedgerSummary {
 export function summarizeLedger(entries: LedgerEntry[]): LedgerSummary {
   const done = entries.filter((e) => e.status === 'done' && e.delta !== null);
   const s: LedgerSummary = { gws: done.length, delta: 0, captainDelta: 0, transfersDelta: 0, followedGain: 0, followedGws: 0, planBetter: 0, youBetter: 0, same: 0 };
+  s.captainOnly = done.filter(e=>e.transfers.skipReason).length;
   for (const e of done) {
     s.delta += e.delta!;
     s.captainDelta += e.captain.delta ?? 0;
     s.transfersDelta += e.transfers.delta ?? 0;
     s.followedGain += e.followedGain ?? 0;
+    if (e.transfers.skipReason) continue;
     if (e.followed) s.followedGws++;
     if (e.delta! > 0) s.planBetter++;
     else if (e.delta! < 0) s.youBetter++;

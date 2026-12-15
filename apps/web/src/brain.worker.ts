@@ -4,7 +4,7 @@
  * والـ backtest لصفحة دقة الموديل. كله في Web Worker عشان الواجهة ماتقفش.
  */
 import {
-  backtest,
+  backtest, comparePlans, shortRest,
   bestLineup,
   captainPicks,
   chipAdvice,
@@ -81,14 +81,15 @@ async function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): Promise<Pl
   const pm = new Map(players.map((p) => [p.id, p]));
   const gws = m.gws.map((g) => g.id);
   const input = planInput(req.team, players, gws, req.prefs, 'device');
+  const busy = shortRest(m.fixtures,gws[0]!);
   last = { input, players: input.players };
-  let plan: Plan = planNext(input);
+  let plan: Plan = planNext(input, true);
   let solver: PlanResult['solver'] = { kind: 'beam', ms: Math.round(performance.now() - t0), improved: [] };
   const highs = await loadHighs();
   if (highs) {
     try {
       const m = planNextMilp(input, highs, 40, 8);
-      plan = m;
+      plan = { ...m, byCount: plan.byCount };
       solver = { kind: 'milp', ms: m.milp.ms, improved: m.milp.improved };
     } catch {
       // الـ beam اللي فوق هو اللي هيتعرض
@@ -159,9 +160,18 @@ async function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): Promise<Pl
   } catch {
     // من غير خطة الشيبس: الشاشة بتعرض كارت الشيبس القديم
   }
+  const comparison = comparePlans(input, plan, projById, pts, m.penOrder ?? penOrderFromStats(m.stats));
+  for (const [id, stat] of expandStats(m.stats ?? [])) {
+    const signal = comparison.signals[id];
+    if (signal) signal.season = { xg: stat.xg, goals: stat.goals };
+  }
   return {
     gws,
     players: input.players,
+    congested: input.players.filter(p=>busy.has(p.team)).map(p=>p.id),
+    comparison,
+    playersAt: m.playersAt,
+    updates: slim.filter(p=>p.news || (p.chance_of_playing_next_round ?? 100)<100).map(p=>({id:p.id,news:p.news,chance:p.chance_of_playing_next_round})),
     options,
     recommended: plan.recommended,
     ft: input.ft,
