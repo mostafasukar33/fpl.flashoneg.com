@@ -1,4 +1,4 @@
-import { teamNews } from './teamNews';
+import { teamNewsResponse } from './teamNews';
 import { Brain, VERSION, type ApiResult } from './brain';
 import { ALLOWED_ORIGINS, type Env } from './env';
 import { proxyFpl } from './fplProxy';
@@ -69,9 +69,9 @@ export default {
     if (p === '/api/push/key') return json({ publicKey: env.VAPID_PUBLIC_KEY ?? null }, 200, { ...cors, 'cache-control': 'public, max-age=3600' });
     if (p === '/api/team-news' && req.method === 'GET') {
       try {
-        return json(await teamNews(),200,{...cors,'cache-control':'public, max-age=900'});
-      } catch {
-        return json({error:'news_unavailable'},503,cors);
+        return await teamNewsResponse(env.FPL_KV, ctx, cors);
+      } catch (e) {
+        return json({ error: 'news_unavailable', reason: String((e as Error)?.message ?? e).slice(0, 120) }, 503, cors);
       }
     }
     if (p.startsWith('/api/fpl/')) {

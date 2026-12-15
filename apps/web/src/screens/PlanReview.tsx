@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type { PlanResult, OptionView } from '../brainTypes';
 import { Card, Signed, cairo } from '../ui';
 import type { PlanComparison } from '@fpl/core';
+import { newsTags, rankNews, type NewsPlayer, type NewsTag } from '../newsMatch';
 
 const pct = (x: number) => Math.round(100 * x) + '%';
 type Signal = PlanComparison['signals'][number];
@@ -42,7 +43,7 @@ export function SaleCheck({ s, buy, teams }: { s?: Signal; buy?: Signal; teams: 
   );
 }
 
-export function PlanReview({ r, opt }: { r: PlanResult; opt: OptionView }) {
+export function PlanReview({ r, opt, teams = {} }: { r: PlanResult; opt: OptionView; teams?: Record<string, string> }) {
   const c = r.comparison;
   if (!c?.rows.length) return null;
   const pm = new Map(r.players.map((p) => [p.id, p]));
@@ -167,48 +168,92 @@ export function PlanReview({ r, opt }: { r: PlanResult; opt: OptionView }) {
         >
           راجع آخر أخبار الإصابات من الدوري ↗
         </a>
-        <TeamNews />
+        <TeamNews
+          mine={(() => {
+            const ins = new Set(opt.moves.map((m) => m.in));
+            const ids = [...opt.squadAfter.filter((id) => !ins.has(id)), ...opt.moves.map((m) => m.out)];
+            return ids.map((id) => pm.get(id)).filter((p): p is NonNullable<typeof p> => !!p);
+          })()}
+          buy={[...new Set([...r.options.flatMap((o) => o.moves.map((m) => m.in)), ...c.rows.flatMap((row) => row.moves.map((m) => m.in))])]
+            .map((id) => pm.get(id))
+            .filter((p): p is NonNullable<typeof p> => !!p)}
+          teams={teams}
+        />
       </Card>
     </>
   );
 }
 
-function TeamNews() {
-  const [items, setItems] = useState<{ title: string; link: string; at: number }[] | null>(null);
+interface NewsItem {
+  title: string;
+  link: string;
+  at: number;
+  source?: string;
+  desc?: string;
+}
+interface NewsPayload {
+  items: NewsItem[];
+  fetchedAt: number | null;
+  stale: boolean;
+  sources: { id: string; name: string; ok: boolean }[];
+}
+
+const TAG_AR: Record<NewsTag['kind'], string> = { mine: 'في فريقك', buy: 'مرشح للشرا', club: 'نادي لاعب عندك' };
+const when = (ms: number) => cairo(ms, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+function TeamNews({ mine, buy, teams }: { mine: NewsPlayer[]; buy: NewsPlayer[]; teams: Record<string, string> }) {
+  const [data, setData] = useState<NewsPayload | null | 'error'>(null);
   useEffect(() => {
     const ctrl = new AbortController();
     fetch('/api/team-news', { signal: ctrl.signal })
-      .then(async (res) => (res.ok ? res.json() : []))
-      .then((x) => setItems(Array.isArray(x) ? x : []))
+      .then(async (res) => (res.ok ? res.json() : 'error'))
+      .then((x) => setData(x && typeof x === 'object' && Array.isArray(x.items) ? (x as NewsPayload) : 'error'))
       .catch(() => {
-        if (!ctrl.signal.aborted) setItems([]);
+        if (!ctrl.signal.aborted) setData('error');
       });
     return () => ctrl.abort();
   }, []);
+  const p = data && data !== 'error' ? data : null;
+  const items = p ? rankNews(p.items, (x) => newsTags(x, mine, buy, teams)) : [];
+  const related = items.filter((x) => x.tags.some((t) => t.kind !== 'club')).length;
+  const sources = p ? [...new Set(p.items.map((x) => x.source).filter(Boolean))].join(' و') : '';
   return (
-    <details class="mt-3 border-t border-line pt-3 text-sm">
-      <summary class="cursor-pointer font-bold">أخبار الفرق والتدوير · Fantasy Football Scout</summary>
+    <details class="mt-3 border-t border-line pt-3 text-sm" open={related > 0}>
+      <summary class="cursor-pointer font-bold">
+        أخبار الفرق والتدوير{related > 0 ? ` · ${related} عن لاعيبتك أو المرشحين` : ''}
+      </summary>
       <p class="mt-2 text-xs text-mute">
         عناوين للمراجعة، مابتغيّرش التوقعات تلقائي. راجع تصريحات المدرب والتدريبات وماتشات الكأس وأوروبا قبل البيع.
+        {p?.fetchedAt ? ` آخر تحديث ${when(p.fetchedAt)}${sources ? ' · ' + sources : ''}.` : ''}
       </p>
-      {items === null
+      {p?.stale && p.fetchedAt && (
+        <p class="mt-2 rounded-lg bg-warn/10 p-2 text-xs text-warn">
+          مصادر الأخبار مش بترد دلوقتي. دي آخر أخبار اتجابت {when(p.fetchedAt)}، وكل خبر جنبه تاريخه، فممكن يكون فيه جديد مش ظاهر هنا.
+        </p>
+      )}
+      {data === null
         ? 'تحميل الأخبار…'
-        : !items.length
-          ? 'مفيش عناوين حديثة متاحة دلوقتي.'
-          : items.map((x) => (
-              <a
-                class="block border-b border-line py-2"
-                href={x.link}
-                key={x.link}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <span class="text-xs text-mute">
-                  {cairo(x.at, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
-                </span>
-                <p dir="auto">{x.title} ↗</p>
-              </a>
-            ))}
+        : data === 'error' || (!p?.fetchedAt && !items.length)
+          ? 'الأخبار مش متاحة دلوقتي. افتح الرابط اللي تحت.'
+          : !items.length
+            ? 'مفيش عناوين عن الإصابات أو التشكيلات في آخر أسبوع.'
+            : items.map((x) => (
+                <a class="block border-b border-line py-2" href={x.link} key={x.link} target="_blank" rel="noopener noreferrer">
+                  <span class="flex flex-wrap items-center gap-1 text-xs text-mute">
+                    {when(x.at)}
+                    {x.source && <> · {x.source}</>}
+                    {x.tags.map((t) => (
+                      <span
+                        key={t.kind + t.label}
+                        class={`rounded px-1.5 font-bold ${t.kind === 'mine' ? 'bg-brand/15 text-brand' : t.kind === 'buy' ? 'bg-info/15 text-info' : 'bg-card2 text-mute'}`}
+                      >
+                        {TAG_AR[t.kind]}: <bdi>{t.label}</bdi>
+                      </span>
+                    ))}
+                  </span>
+                  <p dir="auto">{x.title} ↗</p>
+                </a>
+              ))}
       <a
         class="mt-2 inline-block font-bold text-brand"
         href="https://www.fantasyfootballscout.co.uk/team-news"

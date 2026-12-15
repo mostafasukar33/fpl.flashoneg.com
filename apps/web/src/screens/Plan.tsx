@@ -197,7 +197,7 @@ export function Plan() {
         />
       )}
 
-      <PlanReview r={r} opt={opt} />
+      <PlanReview r={r} opt={opt} teams={teams} />
       <Card
         title="التبديلات"
         sub={opt.moves.length ? `${opt.moves.length === 1 ? 'تبديلة واحدة' : `${opt.moves.length} تبديلات`}${opt.hits ? ` · خصم -${opt.hits * 4}` : ' · مجانًا'}` : undefined}
