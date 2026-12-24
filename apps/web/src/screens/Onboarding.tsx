@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, ApiError, getSavedTeam, getToken, saveTeam, setToken, teamFromCookie } from '../api';
 import { enablePush, isIOS, isStandalone, pushState } from '../push';
 import { navigate } from '../router';
-import { Btn, Card, ErrorBox, Icon, IconTile, Note, Page, type IconName, type Tone } from '../ui';
+import { Btn, Card, Fold, ErrorBox, Icon, IconTile, Note, Page, type IconName, type Tone } from '../ui';
 
 type Step = 'team' | 'install' | 'notify';
 
@@ -139,16 +139,16 @@ export function Onboarding() {
         <img src="/icons/icon.svg" alt="" width="56" height="56" class="pop h-14 w-14 rounded-2xl" />
         <div>
           <h1 class="text-2xl font-bold">FPL Pro</h1>
-          <p class="text-sm text-mute">مساعدك في الفانتازي: الديدلاين والإصابات والأسعار في إشعار</p>
+          <p class="text-sm text-mute">فريقك وخطة الجولة في مكان واحد</p>
         </div>
       </div>
       <Steps step={step} />
 
       {step === 'team' && (
         <div class="space-y-4">
-          <Card title="اكتب الـ Team ID بتاعك">
+          <Card title="رقم فريقك أو لينك الفريق">
             <input
-              inputMode="numeric"
+              aria-label="رقم الفريق أو اللينك" inputMode="numeric"
               autoComplete="off"
               dir="ltr"
               placeholder="3502303"
@@ -166,7 +166,7 @@ export function Onboarding() {
               ده فريقي، كمّل
             </Btn>
           </Card>
-          <Card title="تجيبه منين؟">
+          <Fold id="team-help" title="أجيب رقم الفريق منين؟"><div class="p-4">
             <ol class="space-y-2.5 text-sm leading-6 text-mute">
               {[
                 <>
@@ -190,7 +190,7 @@ export function Onboarding() {
               <Icon name="shield" class="h-4 w-4 text-brand" />
               مش محتاج إيميل ولا باسورد: الأبلكيشن بيعرف رقم الفريق بس.
             </p>
-          </Card>
+          </div></Fold>
         </div>
       )}
 

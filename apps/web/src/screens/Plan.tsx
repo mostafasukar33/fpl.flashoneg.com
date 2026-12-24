@@ -197,7 +197,7 @@ export function Plan() {
         />
       )}
 
-      <PlanReview r={r} opt={opt} teams={teams} />
+
       <Card
         title="التبديلات"
         sub={opt.moves.length ? `${opt.moves.length === 1 ? 'تبديلة واحدة' : `${opt.moves.length} تبديلات`}${opt.hits ? ` · خصم -${opt.hits * 4}` : ' · مجانًا'}` : undefined}
@@ -255,7 +255,8 @@ export function Plan() {
         </Help>
       </Card>
 
-      <Card title="الكابتن" flush>
+      <PlanReview r={r} opt={opt} teams={teams} />
+      <Fold id="captain-options" title="الكابتن والنايب" sub={opt.captains.slice(0, 2).map(c => pm.get(c.id)?.name).join(' · ')}>
         <ul class="divide-y divide-line border-t border-line">
           {opt.captains.slice(0, capAll ? undefined : 3).map((c, i) => (
             <li key={c.id} class="flex items-center gap-3 px-4 py-2.5">
@@ -289,7 +290,7 @@ export function Plan() {
             <p>"من كذا لـ كذا" = في 80% من المرات نقطه بتقع في المدى ده (اتأكدنا منها على المواسم اللي فاتت).</p>
           </Help>
         </div>
-      </Card>
+      </Fold>
 
       <Card title={squadChip?.chip === 'freehit' ? 'التشكيلة لو مش هتعمل فري هيت' : 'التشكيلة'}>
         {own && (
@@ -383,7 +384,7 @@ export function Plan() {
         )}
       </Card>
 
-      <Card title="خطوات التنفيذ في FPL" sub={`${checklist.filter((c) => done[c.k]).length} من ${checklist.length}`}>
+      <Fold id="checklist" title="خطوات التنفيذ في FPL" sub={`${checklist.filter((c) => done[c.k]).length} من ${checklist.length}`}>
         <div class="-mt-1">
           {checklist.map((c) => (
             <Check key={c.k} checked={!!done[c.k]} onChange={() => toggle(c.k)}>
@@ -403,7 +404,7 @@ export function Plan() {
             {sent}
           </p>
         )}
-      </Card>
+      </Fold>
 
       {r.season ? <SeasonChips plan={r.season} values={r.seasonValues ?? {}} gw={gw!} name={(id) => pm.get(id)?.name ?? String(id)} used={st.team?.team?.chipsUsed ?? []} /> : <Chips chips={opt.chips} gw={gw!} />}
 

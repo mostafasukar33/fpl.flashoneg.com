@@ -26,18 +26,18 @@
    * الألوان: الوضع الليلي هو الأساس، والنهاري تحت بيغيّر نفس المتغيرات.
    * المستويات: bg (الخلفية) ← card (الكارت) ← card2 (جوه الكارت) ← raise (اللي مختار/مرفوع).
    */
-  --color-bg: #0a0e13;
-  --color-card: #121920;
-  --color-card2: #1a222c;
+  --color-bg: #10111b;
+  --color-card: #191b29;
+  --color-card2: #222536;
   --color-raise: #273340;
-  --color-line: #1f2a35;
+  --color-line: #2b2e40;
   --color-line2: #2c3946;
   --color-ink: #e8edf2;
-  --color-mute: #8b97a4;
+  --color-mute: #a5acc1;
   --color-faint: #5f6b78;
-  --color-brand: #34d399;
+  --color-brand: #c4f967;
   --color-brand2: #22d3ee;
-  --color-onbrand: #04241a;
+  --color-onbrand: #19220d;
   --color-warn: #fbbf24;
   --color-bad: #f87171;
   --color-info: #60a5fa;
@@ -54,7 +54,7 @@
 /* الوضع النهاري: بيتفعل من public/theme.js قبل ما الصفحة ترسم */
 :root[data-theme='light'] {
   color-scheme: light;
-  --color-bg: #f2f4f7;
+  --color-bg: #f4f5f9;
   --color-card: #ffffff;
   --color-card2: #f1f4f7;
   --color-raise: #ffffff;
@@ -63,7 +63,7 @@
   --color-ink: #0f1923;
   --color-mute: #5b6877;
   --color-faint: #8a96a3;
-  --color-brand: #047857;
+  --color-brand: #116845;
   --color-brand2: #0e7490;
   --color-onbrand: #ffffff;
   --color-warn: #b45309;
@@ -222,3 +222,45 @@ details[open] .rot-open {
     transform: none;
   }
 }
+
+/* بطاقة قرار الجولة */
+.decision {
+  display: block;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  text-align: start;
+  width: 100%;
+  border-radius: 22px;
+  padding: 15px 19px 12px;
+  background: linear-gradient(115deg, #b0eb54, #d4ff80);
+  color: #17210e;
+}
+.strategy {
+  position: absolute;
+  width: 108px;
+  top: 0;
+  left: 4px;
+  opacity: .17;
+  transform: rotate(-12deg);
+}
+.turf {
+  background:
+    radial-gradient(ellipse at top,#52d59938,transparent 70%),
+    repeating-linear-gradient(0deg,#ffffff06 0 10%,#00000006 10% 20%),
+    #105547;
+  box-shadow: inset 0 0 35px #001f2a66;
+}
+.turf::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border: 1px solid #ffffff45;
+  border-radius: 5px;
+}
+.turf svg {filter: drop-shadow(0 3px 3px #00291f99)}
+#team {background:transparent; border:none; box-shadow:none}
+#team > div:first-child {padding-inline: 3px; padding-block: 4px}
+#team .turf {margin-top:6px}
+#team .turf [dir=ltr].truncate {background:#081b22ed; font-weight:600}
+#team .turf [dir=ltr].truncate + span {background:#e3f6ea; color:#12362f; font-weight:700}

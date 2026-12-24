@@ -27,6 +27,10 @@ export function Shirt(p: { club: string; ring?: Ring }) {
     <span class={`grid h-11 w-11 place-items-center rounded-full ${ring}`}>
       <svg viewBox="0 0 40 36" class="h-9 w-10" aria-hidden>
         <path d="M13 2 L5 6 L1 14 L7 17 L9 14 L9 34 L31 34 L31 14 L33 17 L39 14 L35 6 L27 2 C25 6 15 6 13 2 Z" fill={fill} stroke={stroke} stroke-width="1.5" stroke-linejoin="round" />
+        <path d="M13 2Q20 13 27 2M2 13l6 3m24 0 6-3" stroke={light(fill) ? '#273046' : '#fff'} stroke-width="2" fill="none"/>
+        <path d="M10 14v19h20v-3H13V12Z" fill="#000" opacity=".14"/>
+        <path d="M24 10h4v4l-2 1-2-1Z" fill={light(fill) ? '#273046' : '#fff'}/>
+        <path d="M12 6 6 9m22-3 6 3" stroke="white" stroke-width="1.5" opacity=".65"/>
       </svg>
     </span>
   );
@@ -106,13 +110,13 @@ export function Pitch(p: { rows: ComponentChildren[][]; bench?: ComponentChildre
   return (
     <>
       <div
-        class="relative mt-3 overflow-hidden rounded-2xl px-1 py-3"
-        style={{ background: 'repeating-linear-gradient(180deg,#1c7a43 0 44px,#218a4c 44px 88px)' }}
+        class="turf relative mt-3 overflow-hidden rounded-2xl px-1 py-3"
         role="list"
         aria-label="الملعب"
       >
-        <div class="pointer-events-none absolute inset-x-[22%] top-0 h-14 rounded-b-md border-2 border-t-0 border-white/35" />
-        <div class="pointer-events-none absolute inset-x-0 top-1/2 border-t-2 border-white/25" />
+        <div class="pointer-events-none absolute inset-x-[22%] top-[9px] h-14 rounded-b-md border-2 border-t-0 border-white/35" />
+        <div class="pointer-events-none absolute inset-x-[22%] bottom-[9px] h-14 rounded-t-md border-2 border-b-0 border-white/35" />
+        <div class="pointer-events-none absolute inset-x-[9px] top-1/2 border-t-2 border-white/25" />
         <div class="pointer-events-none absolute h-20 w-20 rounded-full border-2 border-white/25" style={{ left: '50%', top: '50%', transform: 'translate(-50%,-50%)' }} />
         <div class="relative space-y-3">
           {p.rows.map((row, k) => (

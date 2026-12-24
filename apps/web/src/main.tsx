@@ -59,19 +59,17 @@ function Lazy(p: { name: string; props?: Record<string, unknown>; load?: Loader 
 }
 
 const TABS: { path: string; label: string; icon: IconName }[] = [
-  { path: '/', label: 'الرئيسية', icon: 'home' },
+  { path: '/', label: 'النهارده', icon: 'home' },
   { path: '/plan', label: 'الخطة', icon: 'plan' },
-  { path: '/rating', label: 'تقييمي', icon: 'star' },
-  { path: '/live', label: 'لايف', icon: 'live' },
   { path: '/league', label: 'الدوري', icon: 'trophy' },
   { path: '/more', label: 'المزيد', icon: 'grid' },
 ];
 /** الشاشات اللي جوه "المزيد": التاب بتاعها يفضل منوّر */
-const MORE = ['/more', '/inbox', '/planner', '/model', '/settings', '/status', '/fdr', '/players', '/player', '/compare', '/prices', '/season', '/install', '/ledger'];
+const MORE = ['/rating', '/live', '/more', '/inbox', '/planner', '/model', '/settings', '/status', '/fdr', '/players', '/player', '/compare', '/prices', '/season', '/install', '/ledger'];
 
 function TabBar(p: { path: string; unread: number }) {
   return (
-    <nav class="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/85 backdrop-blur-xl">
+    <nav class="pb-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-card/95 backdrop-blur-xl">
       <ul class="mx-auto flex max-w-lg px-1">
         {TABS.map((t) => {
           const on = p.path === t.path || (t.path === '/more' && MORE.includes(p.path));
@@ -87,7 +85,7 @@ function TabBar(p: { path: string; unread: number }) {
                 }}
                 class="press flex min-h-[60px] flex-col items-center justify-center gap-0.5 pt-1.5 text-[13px] font-semibold"
               >
-                <span class={`relative grid h-8 w-14 place-items-center rounded-full transition-colors ${on ? 'bg-brand/15 text-brand' : 'text-mute'}`}>
+                <span class={`relative grid h-8 w-14 place-items-center rounded-full transition-colors ${on ? 'bg-brand text-onbrand' : 'text-mute'}`}>
                   <Icon name={t.icon} class="h-[22px] w-[22px]" stroke={on ? 2.2 : 1.8} />
                   {t.path === '/more' && p.unread > 0 && (
                     <span class="absolute -top-1 end-1.5 min-w-[18px] rounded-full bg-bad px-1 text-center text-[11px] font-bold leading-[18px] text-white ring-2 ring-bg">

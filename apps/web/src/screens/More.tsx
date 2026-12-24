@@ -7,7 +7,7 @@ interface Item {
   icon: IconName;
   tone: Tone;
   label: string;
-  hint: string;
+
 }
 
 /** المزيد: متقسمة مجموعات عشان العين تلاقي اللي عاوزاه بسرعة */
@@ -15,27 +15,29 @@ const GROUPS: { title: string; items: Item[] }[] = [
   {
     title: 'فريقك',
     items: [
-      { path: '/inbox', icon: 'bell', tone: 'bad', label: 'الإشعارات', hint: 'كل اللي وصلك، حتى لو الإشعار فاتك' },
-      { path: '/season', icon: 'chart', tone: 'brand', label: 'موسمي', hint: 'ترتيبك ونقطك جولة بجولة، والكابتن، والشيبس' },
-      { path: '/ledger', icon: 'book', tone: 'info', label: 'حاسب المساعد', hint: 'الأبلكيشن اقترح إيه وانت عملت إيه، وكل واحد جاب كام' },
+      { path: '/live', icon: 'live', tone: 'brand', label: 'لايف' },
+      { path: '/rating', icon: 'star', tone: 'warn', label: 'تقييم الفريق' },
+      { path: '/inbox', icon: 'bell', tone: 'bad', label: 'الإشعارات' },
+      { path: '/season', icon: 'chart', tone: 'brand', label: 'موسمي' },
+      { path: '/ledger', icon: 'book', tone: 'info', label: 'حاسب المساعد' },
     ],
   },
   {
     title: 'التحليل',
     items: [
-      { path: '/players', icon: 'search', tone: 'cyan', label: 'كل اللاعبين', hint: 'دوّر وفلتر ورتّب بتوقعنا، والديفرنشال، وقارن' },
-      { path: '/planner', icon: 'sliders', tone: 'brand', label: 'المخطط', hint: 'جرّب تبديلات بإيدك على 6 جولات' },
-      { path: '/fdr', icon: 'calendar', tone: 'info', label: 'صعوبة الماتشات', hint: 'للهجوم وللدفاع، والدبل والبلانك' },
-      { path: '/prices', icon: 'pound', tone: 'warn', label: 'الأسعار', hint: 'مين سعره هيزيد ومين سعره هيقل الليلة' },
-      { path: '/model', icon: 'target', tone: 'cyan', label: 'دقة الموديل', hint: 'توقعنا كذا وحصل كذا، جولة بجولة' },
+      { path: '/players', icon: 'search', tone: 'cyan', label: 'كل اللاعبين' },
+      { path: '/planner', icon: 'sliders', tone: 'brand', label: 'المخطط' },
+      { path: '/fdr', icon: 'calendar', tone: 'info', label: 'صعوبة الماتشات' },
+      { path: '/prices', icon: 'pound', tone: 'warn', label: 'الأسعار' },
+      { path: '/model', icon: 'target', tone: 'cyan', label: 'دقة الموديل' },
     ],
   },
   {
     title: 'الأبلكيشن',
     items: [
-      { path: '/settings', icon: 'settings', tone: 'mute', label: 'الإعدادات', hint: 'الإشعارات، والدوريات، والمساعد، والشكل' },
-      { path: '/install', icon: 'phone', tone: 'mute', label: 'التنزيل على الأيفون', hint: 'شرح بالصور، ولو الإشعارات مش واصلة' },
-      { path: '/status', icon: 'server', tone: 'mute', label: 'حالة النظام', hint: 'آخر تشغيلة، وآخر إشعار، وFPL شغال ولا لأ' },
+      { path: '/settings', icon: 'settings', tone: 'mute', label: 'الإعدادات' },
+      { path: '/install', icon: 'phone', tone: 'mute', label: 'التنزيل على الأيفون' },
+      { path: '/status', icon: 'server', tone: 'mute', label: 'حالة النظام' },
     ],
   },
 ];
@@ -54,7 +56,6 @@ export function More(p: { unread: number }) {
                   onClick={() => navigate(i.path)}
                   icon={<IconTile icon={i.icon} tone={i.tone} />}
                   title={<span class="font-semibold">{i.label}</span>}
-                  sub={i.hint}
                   end={i.path === '/inbox' && p.unread > 0 ? <Badge tone="bad">{p.unread} جديد</Badge> : undefined}
                   chevron
                 />
