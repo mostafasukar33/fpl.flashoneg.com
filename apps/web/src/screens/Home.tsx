@@ -1,4 +1,4 @@
-import { Fragment, type ComponentChildren } from 'preact';
+import { type ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { CHIP_AR, POS_AR, reviewLine, teamLive, STATUS_AR, translateNews, type LedgerSummary, type PlanReview, type PlanSummary, type PlayerSlim, type SquadPlayer, type TeamIssue } from '@fpl/core';
 import { ApiError, cachedGet, peekCache, setToken, type Cached } from '../api';
@@ -18,6 +18,7 @@ import {
   Empty,
   ErrorBox,
   fmt,
+  Fold,
   Icon,
   IconBtn,
   IconTile,
@@ -41,64 +42,39 @@ import {
 
 /* ───────── خطة الجولة (ملخص) ───────── */
 
-function PlanCard() {
-  const [p, setP] = useState<PlanSummary | null>(null);
+function PlanCard({ next }: { next: NonNullable<TeamView['next']> }) {
+  const [p, setPlan] = useState<PlanSummary | null>();
   useEffect(() => {
+    let active = true;
     cachedGet<{ server?: PlanSummary; device?: PlanSummary | null }>('/api/plan')
-      .then((r) => {
-        const s = r.data.server;
-        const d = r.data.device;
-        setP(d && s && d.gw === s.gw ? d : s ?? null);
+      .then(({ data }) => {
+        const plan = [data.device, data.server].find((x) => x?.gw === next.id);
+        if (active) setPlan(plan ?? null);
       })
-      .catch(() => {});
-  }, []);
-  if (!p) return null;
+      .catch(() => { if (active) setPlan(null); });
+    return () => { active = false; };
+  }, [next.id]);
+  const moves = p?.moves ?? [];
+  const chip = p?.chipsPlanned && p.chips.find((x) => x.gw === next.id);
   return (
-    <Card title={`خطة الجولة ${p.gw}`} sub={p.source === 'device' ? 'الخطة اللي اخترتها' : 'اقتراح المساعد'} action={<CardLink onClick={() => navigate('/plan')} />}>
-      {p.moves.length ? (
-        <>
-          <div class="mb-1 flex items-center gap-2 text-xs font-semibold text-mute">
-            <span class="flex-1">هيطلع</span>
-            <span class="w-6" />
-            <span class="flex-1">هيدخل</span>
-          </div>
-          <ul class="divide-y divide-line">
-            {p.moves.map((m) => (
-              <li key={m.in} class="flex items-center gap-2 py-2">
-                <span class="flex min-w-0 flex-1 items-center gap-1.5 text-mute">
-                  <Icon name="up" class="h-4 w-4 shrink-0 text-bad" stroke={2.2} />
-                  <span class="truncate">
-                    <Name>{m.outName}</Name>
-                  </span>
-                </span>
-                <Icon name="chev" class="h-4 w-6 shrink-0 text-faint" />
-                <span class="flex min-w-0 flex-1 items-center gap-1.5 font-semibold">
-                  <Icon name="dn" class="h-4 w-4 shrink-0 text-brand" stroke={2.2} />
-                  <span class="truncate">
-                    <Name>{m.inName}</Name>
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <Row class="!px-0" icon={<IconTile icon="save" tone="info" />} title="خزّن التبديلة" sub="مفيش تبديلة تستحق الجولة دي" />
-      )}
-      <div class="mt-2 flex items-center gap-2 border-t border-line pt-3 text-sm">
-        <CapBadge v="C" />
-        <span class="font-semibold">
-          <Name>{p.captain.name}</Name>
-        </span>
-        <span class="text-mute">
-          ({p.captain.xp}) · النايب <Name>{p.vice.name}</Name>
-        </span>
-      </div>
-      <Stats class="mt-3">
-        <Stat label="المكسب على 6 جولات" value={<Signed v={p.gain} tone />} sub={p.hits ? `بعد خصم -${p.hits * 4}` : undefined} />
-        <Stat label="المتوقع الجولة دي" value={p.nextPoints.toFixed(1)} sub="نقطة" />
-      </Stats>
-    </Card>
+    <button class="decision press" onClick={() => navigate('/plan')}>
+      <svg class="strategy" viewBox="0 0 110 100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 75Q70 85 56 46T98 12" stroke-dasharray="5 7"/>
+        <path d="M82 5l17 7-9 16M15 24l13 13m0-13L15 37M80 60l13 13m0-13L80 73"/>
+        <circle cx="13" cy="76" r="9" fill="currentColor"/>
+      </svg>
+      <span class="relative block text-xs font-semibold">الجولة {next.id} · {p?.source === 'device' ? 'اختيارك' : 'اقتراح المساعد'}</span>
+      <strong class="relative block text-2xl">
+        {p === undefined ? 'بنراجع خطتك…' : !p ? 'افتح خطتك' : chip ? CHIP_AR[chip.chip] :
+          !moves.length ? 'خزّن التبديلة' : moves.length === 1 ? 'بدّل لاعب واحد' : moves.length === 2 ? 'بدّل لاعبين' : `بدّل ${moves.length} لاعبين`}
+      </strong>
+      {p && !chip && moves.length === 1 && <span class="relative block text-sm"><bdi>{moves[0]!.inName}</bdi> مكان <bdi>{moves[0]!.outName}</bdi></span>}
+      {p && !chip && p.hits > 0 && <span class="block font-bold">خصم {p.hits * 4} نقط</span>}
+      <span class="relative mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/15 pt-2 text-xs font-bold">
+        {p && !chip && <span>الكابتن · <bdi>{p.captain.name}</bdi></span>}
+        <span class="inline-flex items-center gap-1">شوف الخطة <Icon name="chev" class="h-4 w-4" /></span>
+      </span>
+    </button>
   );
 }
 
@@ -284,53 +260,10 @@ function LiveCard(p: { v: TeamView }) {
 
 /* ───────── العداد ───────── */
 
-function useCountdown(target: number | null) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  if (!target) return null;
-  const s = Math.max(0, Math.floor((target - now) / 1000));
-  return { d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600), m: Math.floor((s % 3600) / 60), s: s % 60, total: s };
-}
-
 function Countdown(p: { gw: number; at: string }) {
-  const at = Date.parse(p.at);
-  const c = useCountdown(at)!;
-  const urgent = c.total < 6 * 3600;
-  const cells: [number, string][] = [
-    [c.d, 'يوم'],
-    [c.h, 'ساعة'],
-    [c.m, 'دقيقة'],
-    [c.s, 'ثانية'],
-  ];
-  return (
-    <section class={`card relative overflow-hidden rounded-2xl border p-4 ${urgent ? 'border-warn/40 bg-card' : 'border-line bg-card'}`}>
-      <div class={`pointer-events-none absolute inset-0 bg-gradient-to-bl ${urgent ? 'from-warn/18 to-transparent' : 'from-brand/16 via-brand2/4 to-transparent'}`} />
-      <div class="relative flex items-start justify-between gap-2">
-        <div>
-          <p class="text-xs font-semibold text-mute">ديدلاين الجولة {p.gw}</p>
-          <p class="font-semibold">{cairo(at)}</p>
-        </div>
-        <Badge tone={urgent ? 'warn' : 'brand'}>
-          <Icon name="clock" class="h-3.5 w-3.5" stroke={2.2} />
-          {urgent ? 'الوقت قرّب' : 'باقي'}
-        </Badge>
-      </div>
-      <div class="relative mt-3 flex items-start">
-        {cells.map(([v, l], i) => (
-          <Fragment key={l}>
-            {i > 0 && <span class="pt-0.5 text-2xl font-bold text-faint">:</span>}
-            <div class="flex-1 text-center">
-              <div class={`text-3xl font-bold tabular-nums ${urgent ? 'text-warn' : ''}`}>{String(v).padStart(2, '0')}</div>
-              <div class="text-xs text-mute">{l}</div>
-            </div>
-          </Fragment>
-        ))}
-      </div>
-    </section>
-  );
+  return <div class="flex items-center gap-2 text-xs font-semibold text-mute">
+    <Icon name="clock" class="h-4 w-4" /> ديدلاين {p.gw} · {cairo(p.at)}
+  </div>;
 }
 
 /* ───────── التنبيهات ───────── */
@@ -377,7 +310,6 @@ function Alerts(p: { v: TeamView }) {
   const high = groups.filter((g) => g.level === 'high').length;
   return (
     <Card
-      id="alerts"
       flush
       title="تنبيهات فريقي"
       sub={groups.length ? `${groups.length} ${groups.length <= 10 ? 'تنبيهات' : 'تنبيه'}${high ? ` · ${high} مهم` : ''}` : undefined}
@@ -513,8 +445,8 @@ function Squad(p: { v: TeamView }) {
     <Card
       id="team"
       flush
-      title="الفريق"
-      sub={`تشكيلة الجولة ${t.event} · ${t.eventPoints} نقطة`}
+      title={`فريقي · جولة ${t.event}`}
+      sub={`${t.eventPoints} نقطة`}
       action={
         <Segmented
           class="!rounded-xl !p-0.5"
@@ -528,9 +460,9 @@ function Squad(p: { v: TeamView }) {
       }
     >
       {view === 'pitch' ? (
-        <div class="px-3 pb-3">
+        <div class="px-1 pb-1">
           <Pitch rows={[1, 2, 3, 4].map((et) => starters.filter((s) => s.elementType === et).map(spot))} bench={bench.map(spot)} />
-          <p class="mt-2 text-xs text-mute">الرقم تحت الاسم = نقطه في الجولة {t.event} · اضغط على أي لاعب عشان تفتح صفحته</p>
+          <p class="my-2 text-center text-xs text-mute">اضغط على اللاعب عشان تشوف أرقامه</p>
         </div>
       ) : (
         <>
@@ -557,13 +489,6 @@ function Squad(p: { v: TeamView }) {
 
 type Phase = 'before' | 'live' | 'after';
 type Block = 'countdown' | 'live' | 'stats' | 'review' | 'plan' | 'alerts' | 'rating' | 'ledger' | 'squad' | 'money' | 'leagues' | 'watch';
-/** ترتيب الكروت في كل وقت. اللي مش موجود (زي المراجعة قبل أول جولة) بيتشال لوحده */
-const ORDER: Record<Phase, Block[]> = {
-  before: ['countdown', 'stats', 'plan', 'alerts', 'review', 'rating', 'squad', 'ledger', 'money', 'leagues', 'watch'],
-  live: ['live', 'squad', 'leagues', 'alerts', 'stats', 'countdown', 'plan', 'review', 'rating', 'ledger', 'money', 'watch'],
-  after: ['stats', 'review', 'ledger', 'countdown', 'plan', 'alerts', 'rating', 'squad', 'money', 'leagues', 'watch'],
-};
-
 export function Home() {
   const [res, setRes] = useState<Cached<TeamView> | null>(null);
   const [err, setErr] = useState('');
@@ -653,7 +578,7 @@ export function Home() {
       </Stats>
     ),
     review: v.review && <ReviewCard r={v.review} />,
-    plan: <PlanCard />,
+    plan: v.next && <PlanCard key={res.at} next={v.next} />,
     alerts: <Alerts v={v} />,
     rating: <RatingCard team={t} />,
     ledger: <LedgerCard />,
@@ -753,25 +678,28 @@ export function Home() {
       </>
     ),
   };
-  const order = ORDER[phase];
 
   return (
     <Page>
       <PageHeader
-        title={t.name}
-        sub={
-          <>
-            <bdi>{t.manager}</bdi> · الجولة {t.event}
-          </>
-        }
+        title={<span class="flex items-center gap-2"><svg width="34" height="38" viewBox="0 0 34 38" aria-hidden="true" class="shrink-0"><path fill="var(--color-brand)" d="M17 1 33 6v12q0 11-16 19Q1 29 1 18V6Z"/><path fill="var(--color-onbrand)" d="M9 9h18l-2 5H14l-1 3h10l-2 5h-9l-2 5H5Z"/></svg><bdi class="truncate">{t.name}</bdi></span>}
         actions={<IconBtn icon="refresh" label="تحديث" onClick={load} busy={busy} />}
       />
 
       {err && <ErrorBox onRetry={load}>{err}</ErrorBox>}
-      {order.map((k) => (
-        <Fragment key={k}>{blocks[k]}</Fragment>
-      ))}
-
+      {phase === 'live' ? blocks.live : phase === 'after' || !v.next ? blocks.stats : null}
+      {blocks.countdown}
+      {blocks.plan}
+      {v.issues.length > 0 && <Fold id="alerts" title="تنبيهات فريقي" end={<Badge tone={v.issues.some(i => i.level === 'high') ? 'bad' : 'warn'}>{v.issues.length}</Badge>} open={location.hash === '#alerts'}>
+        {blocks.alerts}
+      </Fold>}
+      {blocks.squad}
+      <Fold id="home-report" title="نتيجة الجولة والترتيب">
+        <div class="space-y-3">{phase !== 'after' && v.next && blocks.stats}{blocks.review}{blocks.ledger}{blocks.leagues}</div>
+      </Fold>
+      <Fold id="home-details" title="الميزانية والشيبس وتقييم الفريق">
+        <div class="space-y-3">{blocks.money}{blocks.rating}{blocks.watch}</div>
+      </Fold>
       <Updated at={res.at} offline={res.offline} />
     </Page>
   );

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { PlanResult, OptionView } from '../brainTypes';
-import { Card, Signed, cairo } from '../ui';
+import { Card, Fold, Signed, cairo } from '../ui';
 import type { PlanComparison } from '@fpl/core';
 import { newsTags, rankNews, type NewsPlayer, type NewsTag } from '../newsMatch';
 
@@ -57,7 +57,12 @@ export function PlanReview({ r, opt, teams = {} }: { r: PlanResult; opt: OptionV
   );
   const focus = c.rows.find((x) => x.cautious);
   return (
-    <>
+    <Fold id="compare-moves" title="المخاطرة وأخبار اللعيبة" sub={
+      <span class="text-warn">
+        {selected && selected.loss > selected.win && 'الخسارة أكتر من المكسب في المحاكاة. '}
+        {updates.length > 0 && `تحديثات تخص ${updates.length} من اللعيبة`}
+      </span>
+    }>
       <Card title="أغيّر كام لاعب؟" sub="الجولة دي بعد الخصم، من غير شيبس">
         {focus && (
           <p class="mb-3 text-sm font-semibold text-brand">
@@ -180,7 +185,7 @@ export function PlanReview({ r, opt, teams = {} }: { r: PlanResult; opt: OptionV
           teams={teams}
         />
       </Card>
-    </>
+    </Fold>
   );
 }
 
