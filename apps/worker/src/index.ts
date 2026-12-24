@@ -1,3 +1,4 @@
+import { scoutResponse } from './scout';
 import { teamNewsResponse } from './teamNews';
 import { Brain, VERSION, type ApiResult } from './brain';
 import { ALLOWED_ORIGINS, type Env } from './env';
@@ -67,6 +68,7 @@ export default {
 
     if (p === '/api/health') return json({ ok: true, version: VERSION, now: new Date().toISOString() }, 200, cors);
     if (p === '/api/push/key') return json({ publicKey: env.VAPID_PUBLIC_KEY ?? null }, 200, { ...cors, 'cache-control': 'public, max-age=3600' });
+    if (p === '/api/scout-xi' && req.method === 'GET') return scoutResponse(ctx, cors);
     if (p === '/api/team-news' && req.method === 'GET') {
       try {
         return await teamNewsResponse(env.FPL_KV, ctx, cors);

@@ -24,6 +24,7 @@ export interface ModelInputsView {
   modelAt: number;
   /** المرحلة 4: إحصائيات كل اللاعبين، وأسامي الفرق، وآخر تغيير في الماتشات */
   stats?: StatRow[];
+  facts?: import('@fpl/core').Facts;
   teamNames?: Record<string, string>;
   fixtureChanges?: { at: number; changes: FixtureChange[] } | null;
 }
@@ -109,6 +110,7 @@ export interface AnalysisResult {
 export interface OptionView extends PlanOption {
   lineup: Lineup;
   captains: CaptainPick[];
+  singles?: ReturnType<typeof import('@fpl/core').singleMoves>;
   squadAfter: number[];
   bank: number;
   summary: PlanSummary;
@@ -117,6 +119,8 @@ export interface OptionView extends PlanOption {
 
 export interface PlanResult {
   comparison?: import("@fpl/core").PlanComparison;
+  facts?: import('@fpl/core').Facts;
+  matches?: ReturnType<typeof import('@fpl/core').nextMatches>;
   congested?: number[];
   updates?: {id:number; news:string; chance:number|null}[];
   playersAt?: number;
