@@ -1,3 +1,4 @@
+import { Deadline } from './Deadline';
 import { CaptainOdds, PlanReview, SaleCheck } from './PlanReview';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { bestLineup, CHIP_AR, chipToPlay, lineupDiff, ownLineup, pitchRows, leagueCaptain, leagueInsight, leagueStance, money, standingsPages, rangeLabel, transferLeagueLabel, unpackPicks, type ChipAdvice, type ChipPlanItem, type PickRow, type PlanPlayer, type Rival, type SeasonChipPlan } from '@fpl/core';
@@ -185,6 +186,7 @@ export function Plan() {
         }))}
       />
 
+      {!squadChip && !st.loading && myTeam && next && next.id === gw && <Deadline r={r} opt={opt} team={myTeam} deadline={Date.parse(next.deadline_time)} />}
       {squadChip && chipLineup && (
         <SquadChipCard
           chip={squadChip}

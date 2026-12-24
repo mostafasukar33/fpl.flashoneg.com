@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  playerFacts, type Facts,
   buildLive,
   buildLiveAlert,
   buildMatchdayAlert,
@@ -1048,6 +1049,8 @@ export class Brain extends DurableObject<Env> {
     const rows = compactPlayers(full.elements as Record<string, any>[]);
     this.setMeta('allPlayers', { at: now, rows } satisfies AllPlayers);
     // إحصائيات التحليل (المرحلة 4): نفس التحميل، من غير طلب زيادة
+    const clubs = Object.fromEntries(full.teams.map((t: { id: number; short_name: string }) => [t.id, t.short_name]));
+    this.setMeta('playerFacts', playerFacts(full.elements, clubs, this.getMeta<Facts>('playerFacts') ?? {}, now));
     this.setMeta('stats', compactStats(full.elements as Record<string, any>[]));
     this.setMeta('teamPrior', { ids: (full.teams as any[]).map((t) => t.id), prior: priorFromBootstrap(full.teams) });
     this.setMeta('scoring', full.game_config?.scoring ?? null);
@@ -1270,6 +1273,7 @@ export class Brain extends DurableObject<Env> {
       raw: JSON.stringify({
         ...inp,
         modelAt: st.brain.modelAt,
+        facts: this.getMeta<Facts>('playerFacts') ?? {},
         stats: this.getMeta<StatRow[]>('stats') ?? [],
         teamNames: Object.fromEntries((boot?.teams ?? []).map((t) => [t.id, t.short_name])),
         fixtureChanges: this.getMeta<{ at: number; changes: FixtureChange[] }>('fxChanges'),

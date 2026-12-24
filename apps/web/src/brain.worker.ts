@@ -4,7 +4,7 @@
  * والـ backtest لصفحة دقة الموديل. كله في Web Worker عشان الواجهة ماتقفش.
  */
 import {
-  backtest, comparePlans, shortRest,
+  backtest, comparePlans, shortRest, nextMatches, singleMoves,
   bestLineup,
   captainPicks,
   chipAdvice,
@@ -126,7 +126,7 @@ async function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): Promise<Pl
     const captains = captainPicks(lineup.xi, pm, haul, ranges);
     const chips = chipAdvice({ ...input, squad: squad.map((id) => ({ id, sell: sl.get(id) ?? 0 })), bank }, req.team.chipsLeft);
     const summary = summarizePlan({ ...plan, recommended: o.kind, lineup, squadAfter: squad }, players, chips, 'device');
-    return { ...o, lineup, captains, squadAfter: squad, bank, summary, chips };
+    return { ...o, singles: singleMoves(input, o), lineup, captains, squadAfter: squad, bank, summary, chips };
   });
 
   // خطة الشيبس للموسم كله (المرحلة 8): على فريقك الحالي، بالـ MILP للفري هيت والوايلد كارد، والـ Monte Carlo للتريبل كابتن
@@ -168,6 +168,8 @@ async function runPlan(req: Extract<BrainRequest, { type: 'plan' }>): Promise<Pl
   return {
     gws,
     players: input.players,
+    facts: m.facts,
+    matches: nextMatches(m.fixtures, gws[0]!, m.teamNames ?? {}),
     congested: input.players.filter(p=>busy.has(p.team)).map(p=>p.id),
     comparison,
     playersAt: m.playersAt,

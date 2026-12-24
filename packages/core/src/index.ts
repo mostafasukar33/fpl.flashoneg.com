@@ -25,3 +25,4 @@ export * from './plan/rating';
 export * from './plan/review';
 export * from './plan/scenarios';
 export * from './ledger/audit';
+export * from './plan/brief';

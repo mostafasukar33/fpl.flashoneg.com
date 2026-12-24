@@ -151,7 +151,7 @@ export function usePlan(force = 0): PlanState {
         }
         const w = withRecorded(team.data.team, model.data.players);
         const view: TeamView = { ...team.data, team: w.team };
-        const key = `d67-${model.data.modelAt}|${model.data.playersAt}|${team.data.team.builtAt}|${JSON.stringify(prefs)}|${w.team.freeTransfers.effective}|${JSON.stringify(w.recorded?.moves ?? [])}`;
+        const key = `brief1-${model.data.modelAt}|${model.data.playersAt}|${team.data.team.builtAt}|${JSON.stringify(prefs)}|${w.team.freeTransfers.effective}|${JSON.stringify(w.recorded?.moves ?? [])}`;
         if (alive) setSt((s) => ({ ...s, team: view, recorded: w.recorded, prefs, offline: model.offline || team.offline, at: Math.min(model.at, team.at) }));
         if (!memo || memo.key !== key || force || memo.disk) {
           const result = await ask<PlanResult>({ type: 'plan', model: model.data, team: w.team, prefs });

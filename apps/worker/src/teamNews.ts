@@ -81,7 +81,7 @@ function decode(s: string): string {
     .replace(/&nbsp;|&#160;/g, ' ')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
+    .replace(/&amp;|&#0?38;/g, '&')
     .replace(/\s+/g, ' ')
     .trim();
 }
