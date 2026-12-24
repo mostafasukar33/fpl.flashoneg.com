@@ -8,6 +8,7 @@
  * حدود معلنة: مفيش أخبار إصابات في البيانات التاريخية (الموديل بيشوف الدقايق اللي فاتت بس)، والشيبس بقواعد الموسم
  * الحالي (نسختين: الجولات 1–19 و20–38) لكل المواسم.
  */
+import { chooseV2, leaders, reviseMinutes } from './decisionV2';
 import { cautiousChoice } from './review';
 import type { Plan, PlanOption } from './solver';
 import type { Projection } from '../model/predict';
@@ -27,6 +28,11 @@ export type ChipPolicy = 'none' | 'planner' | 'naive';
 
 export interface SimOptions {
   cautious?: boolean;
+  experiment?: { decision: boolean; minutes: boolean; captain: boolean };
+  // المقارنة التاريخية من غير معلومات آخر الموسم أو أسعار من المستقبل.
+  historicalOnly?: boolean;
+  observeScore?: (gw: number, netVsHold: number, captainBonus: number) => void;
+  observeForecast?: (gw: number, players: PlanPlayer[]) => void;
   observe?: (input:PlanInput, plan:Plan, option:PlanOption, proj:Projection[])=>void;
   from?: number;
   to?: number;
@@ -158,6 +164,7 @@ export function mulberry32(seed: number): () => number {
 }
 
 export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Record<number, number>> }, o: SimOptions = {}): SeasonSimResult {
+  if (o.historicalOnly && !ds.priceByGw) throw new Error('المحاكاة التاريخية محتاجة أسعار الجولات');
   const from = o.from ?? 6;
   const to = o.to ?? 38;
   const params = o.params ?? PARAMS;
@@ -168,7 +175,7 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
   const typeOf = new Map(ds.players.map((p) => [p.id, p.type]));
   const posOf = (id: number): Position => POSITION_BY_TYPE[typeOf.get(id) ?? 3] ?? 'MID';
   const playerTeam = new Map(ds.players.map((p) => [p.id, p.team]));
-  const penOrder = (ds as any).setPieces ? Object.fromEntries(Object.entries((ds as any).setPieces as Record<string, { pen: number | null }>).map(([id, v]) => [id, v.pen])) : undefined;
+  const penOrder = !o.historicalOnly && (ds as any).setPieces ? Object.fromEntries(Object.entries((ds as any).setPieces as Record<string, { pen: number | null }>).map(([id, v]) => [id, v.pen])) : undefined;
   const base: PlayerSlim[] = ds.players.map((p) => ({
     id: p.id, web_name: p.name, team: p.team, element_type: p.type, now_cost: 50, cost_change_start: 0, cost_change_event: 0,
     status: 'a', chance_of_playing_next_round: null, chance_of_playing_this_round: null, news: '', news_added: null,
@@ -179,6 +186,7 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
       const v = ds.priceByGw?.[k]?.[id];
       if (v) return v;
     }
+    if (o.historicalOnly) return 0;
     for (let k = g + 1; k <= 38; k++) {
       const v = ds.priceByGw?.[k]?.[id];
       if (v) return v;
@@ -199,15 +207,18 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
     if (t >= from) {
       const gwsH: number[] = [];
       for (let g = t; g <= Math.min(38, t + 5); g++) gwsH.push(g);
-      const strength = fitTeamStrength(ds.teams, ds.teamIds, { forGw: t, prior: ds.prior, ...params.fit });
+      const strength = fitTeamStrength(ds.teams, ds.teamIds, { forGw: t, prior: o.historicalOnly ? undefined : ds.prior, ...params.fit });
       const slim = ds.teamByGw ? base.map((p) => ({ ...p, team: teamAt(ds, p.id, t, p.team) })) : base;
       const proj = project({
         players: slim, features: st, strength, fixtures: ds.fixtures, gws: gwsH.map((id) => ({ id, deadline: '2000-01-01T00:00:00Z' })),
-        ignoreAvailability: true, params, penOrder, market: ds.market,
+        ignoreAvailability: true, params, penOrder, market: o.historicalOnly ? undefined : ds.market,
       });
-      const players: PlanPlayer[] = proj.map((x) => ({
+      const rawPlayers: PlanPlayer[] = proj.map((x) => ({
         id: x.id, name: String(x.id), team: x.team, pos: x.pos, price: priceAt(x.id, t), xp: x.xp, pStart: x.rates.pStart, owned: 0,
       }));
+      const initial = o.historicalOnly ? rawPlayers.filter(p => p.price > 0) : rawPlayers;
+      const players = o.experiment?.minutes ? reviseMinutes(initial, ds.gws, t) : initial;
+      o.observeForecast?.(t, players);
       const pm = new Map(players.map((p) => [p.id, p]));
       const xpOf = (id: number, g: number) => pm.get(id)?.xp[g] ?? 0;
       const pPos = (id: number) => pm.get(id)?.pos ?? posOf(id);
@@ -218,13 +229,14 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
         const rnd = o.startSeed ? mulberry32(o.startSeed) : null;
         const sd = o.startNoise ?? 0.4;
         const noisy = rnd
-          ? players.map((p) => {
+          ? initial.map((p) => {
               const z = Math.sqrt(-2 * Math.log(rnd() || 1e-9)) * Math.cos(2 * Math.PI * rnd());
               const k = Math.exp(sd * z);
               return { ...p, xp: p.xp.map((v) => v * k) };
             })
-          : players;
+          : initial;
         const sq = bestSquad(noisy, { budget: 1000, weights: [1, 0.9, 0.8, 0.7, 0.6, 0.5].slice(0, gwsH.length) }, o.solver);
+        if (o.historicalOnly && sq.squad.length !== 15) throw new Error('بيانات البداية مش كفاية لفريق كامل');
         holding = sq.squad.map((id) => ({ id, buy: pm.get(id)!.price }));
         bank = 1000 - holding.reduce((a, h) => a + h.buy, 0);
         ft = 1;
@@ -233,6 +245,7 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
       // الشيبس: أنهي شيبة الجولة دي
       let chip: ChipName | null = null;
       let chipSoon = false;
+      let wildcardGw: number | undefined;
       let chipSquad: number[] | null = null;
       const open = windows.map((w, k) => ({ w, k })).filter(({ w, k }) => !usedChips.has(k) && w.stopEvent >= t && w.startEvent <= 38);
       const avail = open.filter(({ w }) => w.startEvent <= t);
@@ -246,6 +259,7 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
         const si = { plan: squadInput(), chips, fixtureCount: counts, solver: o.solver, wcScale: o.wcScale, bbAfterWc: o.bbAfterWc };
         const vals = chipValues(si);
         const pl = seasonChipPlan(si, vals);
+        wildcardGw = pl.items.find(it => it.chip === 'wildcard' && !it.open && !it.wait)?.gw;
         const now = pl.items.find((it) => it.gw === t);
         const soon = o.noHitsBeforeChip ?? 0;
         if (soon) chipSoon = pl.items.some((it) => (it.chip === 'wildcard' || it.chip === 'freehit') && it.gw > t && it.gw <= t + soon && !it.open && !it.wait);
@@ -263,6 +277,8 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
             taken.add(g);
           }
         }
+        const wc = avail.find(({w}) => w.name === 'wildcard');
+        if (wc) wildcardGw = naivePlan.get(wc.k);
         const k = avail.find(({ k }) => naivePlan.get(k) === t)?.k;
         if (k !== undefined) {
           chip = windows[k]!.name;
@@ -286,7 +302,8 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
       // التبديلات
       let moves = 0;
       let hits = 0;
-      let squadThisGw = holding.map((h) => h.id);
+      const before = holding.map((h) => h.id);
+      let squadThisGw = before;
       if (chip === 'wildcard' || chip === 'freehit') {
         const budget = bank + holding.reduce((a, h) => a + sellOf(h), 0);
         const sq =
@@ -308,9 +325,15 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
         }
         // التبديلات المجانية بتتشال زي ما هي (قواعد 2024/25+)
       } else if (transfers === 'assistant') {
-        const pin = chipSoon ? { ...squadInput(), recommendBold: false } : squadInput();
-        const plan = o.milp && o.solver ? planNextMilp(pin, o.solver, 40, 8) : planNext(pin, o.cautious);
-        const opt = o.cautious ? cautiousChoice(plan) : plan.options.find((x) => x.kind === plan.recommended)!;
+        const pin: PlanInput = chipSoon ? { ...squadInput(), recommendBold: false } : squadInput();
+        const reset = wildcardGw;
+        if (o.experiment?.decision && reset && reset > t && reset <= t + 5) {
+          // المكسب بعد إعادة بناء الفريق مش مضمون، نقيّم التبديل لحد الوايلد كارد بس.
+          pin.weights = gwsH.map((gw, k) => gw < reset ? 1 - 0.1 * k : 0);
+          if (reset <= t + 2) pin.recommendBold = false;
+        }
+        const plan = o.milp && o.solver ? planNextMilp(pin, o.solver, 40, 8) : planNext(pin, o.cautious || o.experiment?.decision);
+        const opt = o.experiment?.decision ? chooseV2(pin, plan).option : o.cautious ? cautiousChoice(plan) : plan.options.find((x) => x.kind === plan.recommended)!;
         o.observe?.(pin,plan,opt,proj);
         for (const m of opt.moves) {
           const h = holding.find((x) => x.id === m.out)!;
@@ -326,7 +349,12 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
       }
 
       // التشكيلة والنقط الحقيقية
-      const lu = bestLineup(squadThisGw, 0, xpOf, pPos);
+      const lineup = (ids: number[]) => {
+        const lu = bestLineup(ids, 0, xpOf, pPos);
+        if (o.experiment?.captain) Object.assign(lu, leaders(lu.xi, pm));
+        return lu;
+      };
+      const lu = lineup(squadThisGw);
       const rows = new Map((ds.gws[t] ?? []).map((r) => [r.id, r]));
       const played = (id: number) => (rows.get(id)?.min ?? 0) > 0;
       const ptsOf = (id: number) => rows.get(id)?.pts ?? 0;
@@ -335,6 +363,13 @@ export function playSeason(ds: ModelDataset & { priceByGw?: Record<number, Recor
       let pts = xi.reduce((a, id) => a + ptsOf(id), 0);
       if (cap !== null) pts += ptsOf(cap) * (chip === '3xc' ? 2 : 1);
       pts -= 4 * hits;
+      if (o.observeScore) {
+        const old = lineup(before);
+        const oldXi = chip === 'bboost' ? [...old.xi, ...old.bench] : autoSubs(old.xi, old.bench, played, pPos);
+        const oldBonus = played(old.captain) ? ptsOf(old.captain) : played(old.vice) ? ptsOf(old.vice) : 0;
+        const hold = oldXi.reduce((sum, id) => sum + ptsOf(id), oldBonus * (chip === '3xc' ? 2 : 1));
+        o.observeScore(t, chip === 'wildcard' || chip === 'freehit' ? 0 : pts - hold, cap === null ? 0 : ptsOf(cap));
+      }
       res.total += pts;
       res.hits += hits;
       res.transfers += moves;
